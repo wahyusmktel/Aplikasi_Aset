@@ -137,6 +137,11 @@ Route::middleware('auth')->group(function () {
     // Route baru untuk Ekspor Excel & PDF Aset Aktif
     Route::get('/assets/export-active-excel', [AssetController::class, 'exportActiveExcel'])->name('assets.exportActiveExcel');
     Route::get('/assets/download-active-pdf', [AssetController::class, 'downloadActivePDF'])->name('assets.downloadActivePDF');
+    // Route untuk BAST Serah Terima ke Unit dari halaman Daftar Aset
+    Route::post('/assets/unit-bast', [AssetController::class, 'storeUnitBast'])->name('assets.unitBast.store');
+    Route::put('/assets/unit-bast/{handover}', [AssetController::class, 'updateUnitBast'])->name('assets.unitBast.update');
+    Route::get('/assets/unit-bast/{handover}/download', [AssetController::class, 'downloadUnitBast'])->name('assets.unitBast.download');
+    Route::delete('/assets/unit-bast/{handover}', [AssetController::class, 'destroyUnitBast'])->name('assets.unitBast.destroy');
     // Route untuk Download Template Impor Aset (harus sebelum resource agar tidak tertangkap {asset})
     Route::get('/assets/import-template', [AssetController::class, 'downloadImportTemplate'])->name('assets.importTemplate');
     // Route untuk CRUD Aset

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Asset;
+use App\Models\AssetUnitHandover;
 use App\Models\Building;
 use App\Models\Category;
 use App\Models\Department;
@@ -163,6 +164,28 @@ class AssetController extends Controller
         $personsInCharge = PersonInCharge::orderBy('name')->get();   // Langkah 1
         $fundingSources  = FundingSource::orderBy('name')->get();    // Langkah 1
         $rooms           = Room::orderBy('name')->get();              // Langkah 1
+        $departments     = Department::orderBy('name')->get();
+        $employees       = Employee::orderBy('name')->get(['id', 'name', 'position', 'is_sarpra_it_lab', 'is_headmaster']);
+        $wakaSarpra      = Employee::where('is_sarpra_it_lab', true)->first();
+        $headmaster      = Employee::where('is_headmaster', true)->first();
+
+        $unitHandovers = AssetUnitHandover::with([
+                'toPersonInCharge',
+                'toDepartment',
+                'fromEmployee',
+                'toEmployee',
+                'headmasterEmployee',
+            ])
+            ->withCount('assets')
+            ->latest()
+            ->take(30)
+            ->get();
+
+        $seqBast = AssetUnitHandover::whereYear('created_at', date('Y'))->count() + 1;
+        do {
+            $nextBastNumber = 'BAST-UNIT/' . date('Y') . '/' . str_pad($seqBast, 3, '0', STR_PAD_LEFT);
+            $seqBast++;
+        } while (AssetUnitHandover::where('document_number', $nextBastNumber)->exists());
 
         return view('assets.index', compact(
             'assets',
@@ -172,7 +195,13 @@ class AssetController extends Controller
             'allowedPerPages',
             'personsInCharge',
             'fundingSources',
-            'rooms'
+            'rooms',
+            'departments',
+            'employees',
+            'wakaSarpra',
+            'headmaster',
+            'unitHandovers',
+            'nextBastNumber'
         ));
     }
 
@@ -1134,5 +1163,159 @@ class AssetController extends Controller
 
         alert()->success('Berhasil', "Bulk edit selesai. Diproses: {$assets->count()}, diupdate: {$updated}, dilewati: {$skipped}.");
         return back();
+    }
+
+    /**
+     * Buat BAST Serah Terima ke Unit dari aset terpilih di halaman daftar aset.
+     */
+    public function storeUnitBast(Request $request)
+    {
+        $request->validate([
+            'ids' => 'required|string',
+            'handover_date' => 'required|date',
+            'document_number' => 'required|string|max:255|unique:asset_unit_handovers,document_number',
+            'from_employee_id' => 'nullable|exists:employees,id',
+            'from_name' => 'required|string|max:255',
+            'from_position' => 'nullable|string|max:255',
+            'to_employee_id' => 'nullable|exists:employees,id',
+            'to_name' => 'required|string|max:255',
+            'to_position' => 'nullable|string|max:255',
+            'to_person_in_charge_id' => 'nullable|exists:persons_in_charge,id',
+            'to_department_id' => 'nullable|exists:departments,id',
+            'headmaster_employee_id' => 'nullable|exists:employees,id',
+            'headmaster_name' => 'nullable|string|max:255',
+            'headmaster_position' => 'nullable|string|max:255',
+            'notes' => 'nullable|string',
+        ]);
+
+        $assetIds = array_values(array_unique(array_filter(array_map('intval', explode(',', $request->input('ids', ''))))));
+        if (empty($assetIds)) {
+            alert()->warning('Peringatan!', 'Pilih minimal satu aset terlebih dahulu.');
+            return back();
+        }
+
+        $validAssetIds = Asset::whereIn('id', $assetIds)->pluck('id')->all();
+        if (empty($validAssetIds)) {
+            alert()->error('Gagal!', 'Aset terpilih tidak ditemukan.');
+            return back();
+        }
+
+        DB::beginTransaction();
+        try {
+            $handover = AssetUnitHandover::create([
+                'document_number' => $request->document_number,
+                'handover_date' => $request->handover_date,
+                'from_user_id' => Auth::id(),
+                'from_employee_id' => $request->from_employee_id ?: null,
+                'from_name' => $request->from_name,
+                'from_position' => $request->from_position,
+                'to_employee_id' => $request->to_employee_id ?: null,
+                'to_name' => $request->to_name,
+                'to_position' => $request->to_position,
+                'to_department_id' => $request->to_department_id ?: null,
+                'to_person_in_charge_id' => $request->to_person_in_charge_id ?: null,
+                'headmaster_employee_id' => $request->headmaster_employee_id ?: null,
+                'headmaster_name' => $request->headmaster_name,
+                'headmaster_position' => $request->headmaster_position,
+                'notes' => $request->notes,
+            ]);
+
+            $handover->assets()->attach($validAssetIds);
+
+            DB::commit();
+            alert()->success('Berhasil!', 'BAST Unit ' . $handover->document_number . ' berhasil dibuat.');
+            return redirect()->route('assets.index')->with('created_unit_bast_id', $handover->id);
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            alert()->error('Gagal!', 'Terjadi kesalahan: ' . $e->getMessage());
+            return back()->withInput();
+        }
+    }
+
+    /**
+     * Perbarui data pihak dan informasi BAST Unit dari daftar aset.
+     */
+    public function updateUnitBast(Request $request, AssetUnitHandover $handover)
+    {
+        $request->validate([
+            'handover_date' => 'required|date',
+            'document_number' => 'required|string|max:255|unique:asset_unit_handovers,document_number,' . $handover->id,
+            'from_employee_id' => 'nullable|exists:employees,id',
+            'from_name' => 'required|string|max:255',
+            'from_position' => 'nullable|string|max:255',
+            'to_employee_id' => 'nullable|exists:employees,id',
+            'to_name' => 'required|string|max:255',
+            'to_position' => 'nullable|string|max:255',
+            'to_person_in_charge_id' => 'nullable|exists:persons_in_charge,id',
+            'to_department_id' => 'nullable|exists:departments,id',
+            'headmaster_employee_id' => 'nullable|exists:employees,id',
+            'headmaster_name' => 'nullable|string|max:255',
+            'headmaster_position' => 'nullable|string|max:255',
+            'notes' => 'nullable|string',
+        ]);
+
+        DB::beginTransaction();
+        try {
+            $handover->update([
+                'document_number' => $request->document_number,
+                'handover_date' => $request->handover_date,
+                'from_employee_id' => $request->from_employee_id ?: null,
+                'from_name' => $request->from_name,
+                'from_position' => $request->from_position,
+                'to_employee_id' => $request->to_employee_id ?: null,
+                'to_name' => $request->to_name,
+                'to_position' => $request->to_position,
+                'to_department_id' => $request->to_department_id ?: null,
+                'to_person_in_charge_id' => $request->to_person_in_charge_id ?: null,
+                'headmaster_employee_id' => $request->headmaster_employee_id ?: null,
+                'headmaster_name' => $request->headmaster_name,
+                'headmaster_position' => $request->headmaster_position,
+                'notes' => $request->notes,
+            ]);
+
+            DB::commit();
+            alert()->success('Berhasil!', 'Data pihak dan informasi BAST Unit berhasil diperbarui.');
+            return redirect()->route('assets.index')->with('created_unit_bast_id', $handover->id);
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            alert()->error('Gagal!', 'Terjadi kesalahan: ' . $e->getMessage());
+            return back()->withInput();
+        }
+    }
+
+    /**
+     * Download PDF BAST Serah Terima ke Unit dari daftar aset.
+     */
+    public function downloadUnitBast(AssetUnitHandover $handover)
+    {
+        $handover->load([
+            'assets.category',
+            'toDepartment',
+            'toPersonInCharge',
+            'fromUser',
+            'fromEmployee.user',
+            'toEmployee.user',
+            'headmasterEmployee.user',
+        ]);
+
+        $wakaSarpra = Employee::with('user')->where('is_sarpra_it_lab', true)->first();
+        $headmaster = Employee::with('user')->where('is_headmaster', true)->first();
+
+        $pdf = Pdf::loadView('assets.unit-bast-pdf', compact('handover', 'wakaSarpra', 'headmaster'))
+            ->setPaper('a4', 'portrait');
+
+        $fileName = 'BAST-' . str_replace('/', '-', $handover->document_number) . '.pdf';
+        return $pdf->download($fileName);
+    }
+
+    /**
+     * Hapus riwayat BAST Unit dari daftar aset.
+     */
+    public function destroyUnitBast(AssetUnitHandover $handover)
+    {
+        $docNum = $handover->document_number;
+        $handover->delete();
+        alert()->success('Berhasil!', "BAST {$docNum} berhasil dihapus.");
+        return redirect()->route('assets.index');
     }
 }
