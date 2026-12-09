@@ -16,6 +16,7 @@ use App\Models\Faculty;
 use App\Models\PersonInCharge;
 use App\Models\AssetFunction;
 use App\Models\FundingSource;
+use App\Models\Employee;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
@@ -113,7 +114,18 @@ class ProcurementController extends Controller
      */
     public function show(Procurement $procurement)
     {
-        $procurement->load(['vendor', 'items.category', 'items.institution', 'handovers.fromUser', 'handovers.toUser', 'handovers.toDepartment']);
+        $procurement->load([
+            'vendor',
+            'items.category',
+            'items.institution',
+            'handovers.fromUser',
+            'handovers.toUser',
+            'handovers.toDepartment',
+            'handovers.toPersonInCharge',
+            'handovers.fromEmployee',
+            'handovers.toEmployee',
+            'handovers.headmasterEmployee',
+        ]);
         $departments = Department::all();
         $buildings = Building::all();
         $rooms = Room::all();
@@ -121,11 +133,15 @@ class ProcurementController extends Controller
         $personsInCharge = PersonInCharge::all();
         $assetFunctions = AssetFunction::all();
         $fundingSources = FundingSource::all();
+        $employees = Employee::orderBy('name')->get(['id', 'name', 'position', 'is_sarpra_it_lab', 'is_headmaster']);
+        $wakaSarpra = Employee::where('is_sarpra_it_lab', true)->first();
+        $headmaster = Employee::where('is_headmaster', true)->first();
 
         return view('procurements.show', compact(
             'procurement', 'departments', 'buildings', 
             'rooms', 'faculties', 'personsInCharge', 
-            'assetFunctions', 'fundingSources'
+            'assetFunctions', 'fundingSources',
+            'employees', 'wakaSarpra', 'headmaster'
         ));
     }
 
@@ -137,7 +153,14 @@ class ProcurementController extends Controller
         $request->validate([
             'handover_date' => 'required|date',
             'document_number' => 'required|string|unique:procurement_handovers,document_number',
-            'from_name' => 'required|string', // Name of Vendor Representative
+            'from_name' => 'required|string|max:255', // Name of Vendor Representative
+            'from_position' => 'nullable|string|max:255',
+            'to_employee_id' => 'nullable|exists:employees,id',
+            'to_name' => 'nullable|string|max:255',
+            'to_position' => 'nullable|string|max:255',
+            'headmaster_employee_id' => 'nullable|exists:employees,id',
+            'headmaster_name' => 'nullable|string|max:255',
+            'headmaster_position' => 'nullable|string|max:255',
         ]);
 
         DB::beginTransaction();
@@ -150,7 +173,14 @@ class ProcurementController extends Controller
                 'document_number' => $request->document_number,
                 'handover_date' => $request->handover_date,
                 'from_name' => $request->from_name,
+                'from_position' => $request->from_position,
                 'to_user_id' => Auth::id(), // User who receives (e.g., Waka Sarpra)
+                'to_employee_id' => $request->to_employee_id ?: null,
+                'to_name' => $request->to_name,
+                'to_position' => $request->to_position,
+                'headmaster_employee_id' => $request->headmaster_employee_id ?: null,
+                'headmaster_name' => $request->headmaster_name,
+                'headmaster_position' => $request->headmaster_position,
                 'notes' => $request->notes,
             ]);
 
@@ -172,8 +202,17 @@ class ProcurementController extends Controller
         $request->validate([
             'handover_date' => 'required|date',
             'document_number' => 'required|string|unique:procurement_handovers,document_number',
-            'to_person_in_charge_id' => 'required|exists:persons_in_charge,id',
-            'to_name' => 'required|string', // Name of Unit Representative
+            'from_employee_id' => 'nullable|exists:employees,id',
+            'from_name' => 'required|string|max:255',
+            'from_position' => 'nullable|string|max:255',
+            'to_person_in_charge_id' => 'nullable|exists:persons_in_charge,id',
+            'to_department_id' => 'nullable|exists:departments,id',
+            'to_employee_id' => 'nullable|exists:employees,id',
+            'to_name' => 'required|string|max:255', // Name of Unit Representative
+            'to_position' => 'nullable|string|max:255',
+            'headmaster_employee_id' => 'nullable|exists:employees,id',
+            'headmaster_name' => 'nullable|string|max:255',
+            'headmaster_position' => 'nullable|string|max:255',
         ]);
 
         DB::beginTransaction();
@@ -186,8 +225,17 @@ class ProcurementController extends Controller
                 'document_number' => $request->document_number,
                 'handover_date' => $request->handover_date,
                 'from_user_id' => Auth::id(),
+                'from_employee_id' => $request->from_employee_id ?: null,
+                'from_name' => $request->from_name,
+                'from_position' => $request->from_position,
+                'to_employee_id' => $request->to_employee_id ?: null,
                 'to_name' => $request->to_name,
-                'to_person_in_charge_id' => $request->to_person_in_charge_id,
+                'to_position' => $request->to_position,
+                'to_department_id' => $request->to_department_id ?: null,
+                'to_person_in_charge_id' => $request->to_person_in_charge_id ?: null,
+                'headmaster_employee_id' => $request->headmaster_employee_id ?: null,
+                'headmaster_name' => $request->headmaster_name,
+                'headmaster_position' => $request->headmaster_position,
                 'notes' => $request->notes,
             ]);
 
@@ -198,6 +246,59 @@ class ProcurementController extends Controller
             DB::rollBack();
             alert()->error('Gagal!', 'Terjadi kesalahan: ' . $e->getMessage());
             return back();
+        }
+    }
+
+    /**
+     * Update existing BAST parties and document metadata.
+     */
+    public function updateBast(Request $request, Procurement $procurement, string $type)
+    {
+        $handover = $procurement->handovers()->where('type', $type)->firstOrFail();
+
+        $request->validate([
+            'handover_date' => 'required|date',
+            'document_number' => 'required|string|unique:procurement_handovers,document_number,' . $handover->id,
+            'from_employee_id' => 'nullable|exists:employees,id',
+            'from_name' => 'required|string|max:255',
+            'from_position' => 'nullable|string|max:255',
+            'to_employee_id' => 'nullable|exists:employees,id',
+            'to_name' => 'required|string|max:255',
+            'to_position' => 'nullable|string|max:255',
+            'to_person_in_charge_id' => 'nullable|exists:persons_in_charge,id',
+            'to_department_id' => 'nullable|exists:departments,id',
+            'headmaster_employee_id' => 'nullable|exists:employees,id',
+            'headmaster_name' => 'nullable|string|max:255',
+            'headmaster_position' => 'nullable|string|max:255',
+            'notes' => 'nullable|string',
+        ]);
+
+        DB::beginTransaction();
+        try {
+            $handover->update([
+                'document_number' => $request->document_number,
+                'handover_date' => $request->handover_date,
+                'from_employee_id' => $request->from_employee_id ?: null,
+                'from_name' => $request->from_name,
+                'from_position' => $request->from_position,
+                'to_employee_id' => $request->to_employee_id ?: null,
+                'to_name' => $request->to_name,
+                'to_position' => $request->to_position,
+                'to_department_id' => $request->to_department_id ?: null,
+                'to_person_in_charge_id' => $request->to_person_in_charge_id ?: null,
+                'headmaster_employee_id' => $request->headmaster_employee_id ?: null,
+                'headmaster_name' => $request->headmaster_name,
+                'headmaster_position' => $request->headmaster_position,
+                'notes' => $request->notes,
+            ]);
+
+            DB::commit();
+            alert()->success('Berhasil!', 'Data pihak dan informasi BAST berhasil diperbarui.');
+            return redirect()->route('procurements.show', $procurement);
+        } catch (\Exception $e) {
+            DB::rollBack();
+            alert()->error('Gagal!', 'Terjadi kesalahan: ' . $e->getMessage());
+            return back()->withInput();
         }
     }
 
@@ -343,15 +444,23 @@ class ProcurementController extends Controller
     public function downloadBast(Procurement $procurement, $type)
     {
         $handover = $procurement->handovers()->where('type', $type)
-            ->with(['toDepartment', 'toPersonInCharge'])
+            ->with([
+                'toDepartment',
+                'toPersonInCharge',
+                'fromUser',
+                'toUser',
+                'fromEmployee.user',
+                'toEmployee.user',
+                'headmasterEmployee.user',
+            ])
             ->first();
         if (!$handover) {
             alert()->error('Gagal!', 'Dokumen BAST belum tersedia.');
             return back();
         }
 
-        $wakaSarpra = \App\Models\Employee::where('is_sarpra_it_lab', true)->first();
-        $headmaster = \App\Models\Employee::where('is_headmaster', true)->first();
+        $wakaSarpra = Employee::with('user')->where('is_sarpra_it_lab', true)->first();
+        $headmaster = Employee::with('user')->where('is_headmaster', true)->first();
 
         $pdf = Pdf::loadView('procurements.bast-pdf', compact('procurement', 'handover', 'type', 'wakaSarpra', 'headmaster'))
                   ->setPaper('a4', 'portrait');

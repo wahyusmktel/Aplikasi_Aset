@@ -273,6 +273,9 @@ Route::middleware('auth')->group(function () {
     Route::resource('procurements', ProcurementController::class);
     Route::post('/procurements/{procurement}/received', [ProcurementController::class, 'markAsReceived'])->name('procurements.received');
     Route::post('/procurements/{procurement}/handover-unit', [ProcurementController::class, 'handoverToUnit'])->name('procurements.handoverUnit');
+    Route::put('/procurements/{procurement}/bast/{type}', [ProcurementController::class, 'updateBast'])
+        ->whereIn('type', ['vendor_to_school', 'school_to_unit'])
+        ->name('procurements.updateBast');
     Route::get('/procurements/{procurement}/download-bast/{type}', [ProcurementController::class, 'downloadBast'])
         ->whereIn('type', ['vendor_to_school', 'school_to_unit'])
         ->name('procurements.downloadBast');

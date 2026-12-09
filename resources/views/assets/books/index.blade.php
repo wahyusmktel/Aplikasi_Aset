@@ -1,151 +1,668 @@
 <x-app-layout>
     <x-slot name="header">
-        <h2 class="font-semibold text-xl text-gray-800 dark:text-gray-200 leading-tight">
-            {{ __('Manajemen Aset Buku') }}
-        </h2>
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div>
+                <h2 class="font-black text-2xl text-slate-800 leading-tight flex items-center gap-2.5">
+                    <span class="w-9 h-9 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                        </svg>
+                    </span>
+                    <span>{{ __('Manajemen Aset Buku & Pustaka') }}</span>
+                </h2>
+                <p class="text-xs text-slate-500 mt-1">
+                    Katalogisasi, penomoran stiker kode YPT, monitoring kondisi fisik, dan distribusi lokasi koleksi buku sekolah
+                </p>
+            </div>
+
+            {{-- Action Buttons --}}
+            <div class="flex flex-wrap items-center gap-2">
+                {{-- Dropdown Export Excel (Semua & Per Tahun) --}}
+                <div class="relative inline-block text-left" x-data="{ openExcel: false }" @click.outside="openExcel = false" @close.stop="openExcel = false">
+                    <button @click="openExcel = !openExcel" 
+                            type="button" 
+                            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-bold border border-emerald-200 transition-all shadow-2xs focus:outline-hidden cursor-pointer">
+                        <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                        <span>Export Excel</span>
+                        <svg class="w-3.5 h-3.5 text-emerald-600/70 transition-transform duration-200" :class="{ 'rotate-180': openExcel }" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                        </svg>
+                    </button>
+
+                    {{-- Dropdown Menu --}}
+                    <div x-show="openExcel" 
+                         x-cloak
+                         x-transition:enter="transition ease-out duration-150"
+                         x-transition:enter-start="transform opacity-0 scale-95 -translate-y-1"
+                         x-transition:enter-end="transform opacity-100 scale-100 translate-y-0"
+                         x-transition:leave="transition ease-in duration-100"
+                         x-transition:leave-start="transform opacity-100 scale-100 translate-y-0"
+                         x-transition:leave-end="transform opacity-0 scale-95 -translate-y-1"
+                         class="absolute right-0 mt-2 w-72 rounded-2xl bg-white shadow-xl border border-slate-200/90 py-2 z-50 focus:outline-hidden">
+                        
+                        {{-- Section 1: All Data --}}
+                        <div class="px-3.5 py-1 text-[10px] font-black uppercase tracking-wider text-slate-400">
+                            Pilihan Export Excel
+                        </div>
+                        <a href="{{ route('books.exportExcel') }}" 
+                           @click="openExcel = false"
+                           class="flex items-center justify-between px-3.5 py-2 mx-1.5 rounded-xl text-xs font-semibold text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 transition-colors group">
+                            <div class="flex items-center gap-2.5">
+                                <span class="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0 group-hover:bg-emerald-600 group-hover:text-white transition-colors">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                                    </svg>
+                                </span>
+                                <div>
+                                    <div class="font-bold text-slate-800 group-hover:text-emerald-700">Semua Tahun (Seluruh Data)</div>
+                                    <div class="text-[10px] text-slate-400">Database lengkap koleksi buku</div>
+                                </div>
+                            </div>
+                            <span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 group-hover:bg-emerald-100 group-hover:text-emerald-700">
+                                {{ number_format($totalBooks) }}
+                            </span>
+                        </a>
+
+                        @if(request()->filled('search') || (request()->filled('year') && request('year') !== 'all') || (request()->filled('status') && request('status') !== 'all') || (request()->filled('room_id') && request('room_id') !== 'all'))
+                        <a href="{{ route('books.exportExcel', request()->all()) }}" 
+                           @click="openExcel = false"
+                           class="flex items-center justify-between px-3.5 py-2 mx-1.5 rounded-xl text-xs font-semibold text-blue-700 hover:bg-blue-50 transition-colors group">
+                            <div class="flex items-center gap-2.5">
+                                <span class="w-7 h-7 rounded-lg bg-blue-100 text-blue-600 flex items-center justify-center shrink-0 group-hover:bg-blue-600 group-hover:text-white transition-colors">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+                                    </svg>
+                                </span>
+                                <div>
+                                    <div class="font-bold">Sesuai Filter di Layar</div>
+                                    <div class="text-[10px] text-slate-400">Kombinasi filter aktif saat ini</div>
+                                </div>
+                            </div>
+                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">
+                                Aktif
+                            </span>
+                        </a>
+                        @endif
+
+                        {{-- Divider --}}
+                        <div class="border-t border-slate-100 my-1.5"></div>
+
+                        {{-- Section 2: Download Per Tahun Pengadaan --}}
+                        <div class="px-3.5 py-1 flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-slate-400">
+                            <span>Download Per Tahun</span>
+                            <span class="text-[9px] font-medium text-slate-400">Seluruh data</span>
+                        </div>
+
+                        <div class="max-h-60 overflow-y-auto space-y-0.5 px-1.5 pr-1.5">
+                            @forelse($booksByYear as $yearStat)
+                                @if(!empty($yearStat->purchase_year))
+                                <a href="{{ route('books.exportExcel', ['year' => $yearStat->purchase_year]) }}" 
+                                   @click="openExcel = false"
+                                   class="flex items-center justify-between px-3 py-1.5 rounded-lg text-xs text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 transition-colors group">
+                                    <div class="flex items-center gap-2">
+                                        <span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                                        <span class="font-semibold text-slate-800 group-hover:text-emerald-700">Tahun {{ $yearStat->purchase_year }}</span>
+                                    </div>
+                                    <div class="flex items-center gap-2">
+                                        <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 group-hover:bg-emerald-100 group-hover:text-emerald-700">
+                                            {{ number_format($yearStat->total) }} buku
+                                        </span>
+                                        <svg class="w-3.5 h-3.5 text-slate-300 group-hover:text-emerald-600 transition-colors shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                                        </svg>
+                                    </div>
+                                </a>
+                                @endif
+                            @empty
+                                <div class="px-3 py-2 text-xs text-slate-400 text-center">
+                                    Tidak ada data tahun
+                                </div>
+                            @endforelse
+                        </div>
+                    </div>
+                </div>
+
+                {{-- Download PDF All / Filtered --}}
+                <a href="{{ route('books.downloadPDF', request()->all()) }}" 
+                   class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold border border-rose-200 transition-all shadow-2xs">
+                    <svg class="w-4 h-4 text-rose-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                    </svg>
+                    <span>Laporan PDF</span>
+                </a>
+            </div>
+        </div>
     </x-slot>
 
-    <div x-data="pageData()" class="py-12">
-        <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
-                <div class="bg-white dark:bg-gray-800 p-6 rounded-lg shadow-sm">
-                    <h3 class="text-lg font-semibold text-gray-500 dark:text-gray-400">Total Buku</h3>
-                    <p class="text-4xl font-bold mt-2 text-gray-900 dark:text-gray-100">{{ $totalBooks }}</p>
+    <div x-data="bookPage()" class="py-6 space-y-6">
+
+        {{-- ========================================================================= --}}
+        {{-- TOP KPI METRIC CARDS                                                      --}}
+        {{-- ========================================================================= --}}
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            
+            {{-- Metric 1: Total Unit Buku --}}
+            <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs hover:shadow-md transition-all">
+                <div class="flex items-center justify-between mb-3">
+                    <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Koleksi Buku</span>
+                    <span class="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                        </svg>
+                    </span>
                 </div>
-                <div class="bg-white dark:bg-gray-800 p-6 rounded-lg shadow-sm col-span-2">
-                    <h3 class="text-lg font-semibold text-gray-500 dark:text-gray-400">Buku per Tahun Pengadaan</h3>
-                    <div class="mt-2 text-sm text-gray-900 dark:text-gray-100 grid grid-cols-2 md:grid-cols-4 gap-2">
-                        @forelse($booksByYear as $item)
-                            <div><span class="font-bold">{{ $item->purchase_year }}:</span> {{ $item->total }} buku
-                            </div>
-                        @empty
-                            <p>Tidak ada data.</p>
-                        @endforelse
-                    </div>
+                <div class="flex items-baseline gap-2">
+                    <span class="text-3xl font-black text-slate-900 tabular-nums">{{ number_format($totalBooks) }}</span>
+                    <span class="text-xs font-semibold text-slate-500">Unit</span>
+                </div>
+                <p class="text-[11px] text-slate-400 mt-1.5 flex items-center gap-1">
+                    <span class="font-bold text-slate-700">{{ number_format($uniqueTitles) }}</span>
+                    <span>Judul buku unik terdata</span>
+                </p>
+            </div>
+
+            {{-- Metric 2: Koleksi Terkini --}}
+            <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs hover:shadow-md transition-all">
+                <div class="flex items-center justify-between mb-3">
+                    <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">Pengadaan Th. {{ $latestYear }}</span>
+                    <span class="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                        </svg>
+                    </span>
+                </div>
+                <div class="flex items-baseline gap-2">
+                    <span class="text-3xl font-black text-slate-900 tabular-nums">{{ number_format($latestYearCount) }}</span>
+                    <span class="text-xs font-semibold text-slate-500">Unit</span>
+                </div>
+                <p class="text-[11px] text-blue-600 font-semibold mt-1.5 flex items-center gap-1">
+                    <span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
+                    <span>Koleksi tahun terbaru terdaftar</span>
+                </p>
+            </div>
+
+            {{-- Metric 3: Kondisi Baik --}}
+            <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs hover:shadow-md transition-all">
+                <div class="flex items-center justify-between mb-3">
+                    <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">Kondisi Prima / Baik</span>
+                    <span class="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                    </span>
+                </div>
+                <div class="flex items-baseline gap-2">
+                    @php
+                        $goodPct = $totalBooks > 0 ? round(($conditionGoodCount / $totalBooks) * 100, 1) : 0;
+                    @endphp
+                    <span class="text-3xl font-black text-slate-900 tabular-nums">{{ $goodPct }}%</span>
+                    <span class="text-xs font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">{{ number_format($conditionGoodCount) }} Unit</span>
+                </div>
+                <div class="w-full bg-slate-100 rounded-full h-1.5 mt-2.5 overflow-hidden">
+                    <div class="bg-emerald-500 h-full rounded-full transition-all duration-500" style="width: {{ $goodPct }}%"></div>
                 </div>
             </div>
 
-            <div class="bg-white dark:bg-gray-800 overflow-hidden shadow-sm sm:rounded-lg mb-6">
-                <div class="p-6">
-                    <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4">Grafik Pengadaan Buku per
-                        Tahun</h3>
+            {{-- Metric 4: Total Nilai Koleksi --}}
+            <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs hover:shadow-md transition-all">
+                <div class="flex items-center justify-between mb-3">
+                    <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Nilai Buku</span>
+                    <span class="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                    </span>
+                </div>
+                <div class="flex items-baseline gap-2">
+                    <span class="text-2xl font-black text-slate-900 truncate tabular-nums">
+                        Rp {{ number_format($totalEstimatedValue, 0, ',', '.') }}
+                    </span>
+                </div>
+                <p class="text-[11px] text-slate-400 mt-1.5 flex items-center gap-1">
+                    <span>Terdistribusi di</span>
+                    <span class="font-bold text-slate-700">{{ $rooms->count() }} Ruangan</span>
+                </p>
+            </div>
+
+        </div>
+
+        {{-- ========================================================================= --}}
+        {{-- ANALYTICS: Chart & Year Breakdown                                         --}}
+        {{-- ========================================================================= --}}
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            
+            {{-- Chart Column (Span 8) --}}
+            <div class="lg:col-span-8 bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs">
+                <div class="flex items-center justify-between mb-4">
+                    <div>
+                        <h3 class="font-bold text-base text-slate-800">Tren Pengadaan Buku per Tahun</h3>
+                        <p class="text-xs text-slate-400">Volume akumulasi pengadaan buku perpustakaan dan modul pelajaran</p>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 text-xs font-bold border border-rose-200/60">
+                        {{ count($chartLabels) }} Periode Tahun
+                    </span>
+                </div>
+                <div class="h-64 relative">
                     <canvas id="booksChart"></canvas>
                 </div>
             </div>
 
-            <div class="bg-white dark:bg-gray-800 overflow-hidden shadow-sm sm:rounded-lg">
-                <div class="p-6 text-gray-900 dark:text-gray-100">
-                    <div class="flex flex-wrap gap-2 justify-between items-center mb-6">
-                        <div class="flex flex-wrap gap-2">
-                            <button @click="downloadSelected('excel')" :disabled="selectedIds.length === 0"
-                                class="bg-green-600 text-white font-bold py-2 px-4 rounded disabled:bg-green-400">
-                                Export Excel (<span x-text="selectedIds.length"></span>)
-                            </button>
-                            <button @click="downloadSelected('pdf')" :disabled="selectedIds.length === 0"
-                                class="bg-red-600 text-white font-bold py-2 px-4 rounded disabled:bg-red-400">
-                                Laporan PDF (<span x-text="selectedIds.length"></span>)
-                            </button>
-                            <button @click="printSelected" :disabled="selectedIds.length === 0"
-                                class="bg-purple-500 text-white font-bold py-2 px-4 rounded disabled:bg-purple-300">
-                                Cetak Label (<span x-text="selectedIds.length"></span>)
-                            </button>
-                        </div>
-                        {{-- Form Search can be added here if needed --}}
+            {{-- Breakdown by Year Column (Span 4) --}}
+            <div class="lg:col-span-4 bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs flex flex-col justify-between">
+                <div>
+                    <h3 class="font-bold text-base text-slate-800 mb-1">Sebaran Koleksi per Tahun</h3>
+                    <p class="text-xs text-slate-400 mb-4">Proporsi kepemilikan buku berdasarkan tahun register</p>
+                    
+                    <div class="space-y-3 max-h-56 overflow-y-auto no-scrollbar pr-1">
+                        @forelse($booksByYear as $item)
+                            @php
+                                $itemPct = $totalBooks > 0 ? round(($item->total / $totalBooks) * 100, 1) : 0;
+                            @endphp
+                            <div class="p-2.5 rounded-xl bg-slate-50/70 hover:bg-slate-100/70 border border-slate-100 transition-colors">
+                                <div class="flex items-center justify-between text-xs mb-1.5">
+                                    <span class="font-bold text-slate-800 flex items-center gap-1.5">
+                                        <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+                                        Tahun {{ $item->purchase_year ?? 'N/A' }}
+                                    </span>
+                                    <span class="font-mono text-slate-600 font-semibold">{{ number_format($item->total) }} Buku ({{ $itemPct }}%)</span>
+                                </div>
+                                <div class="w-full bg-slate-200/70 rounded-full h-1 overflow-hidden">
+                                    <div class="bg-rose-500 h-full rounded-full" style="width: {{ $itemPct }}%"></div>
+                                </div>
+                            </div>
+                        @empty
+                            <p class="text-xs text-slate-400 text-center py-4">Belum ada data tahun pengadaan.</p>
+                        @endforelse
                     </div>
+                </div>
 
-                    <div class="overflow-x-auto relative shadow-md sm:rounded-lg">
-                        <table class="w-full text-sm text-left text-gray-500 dark:text-gray-400">
-                            {{-- Table Head --}}
-                            <thead
-                                class="text-xs text-gray-700 uppercase bg-gray-50 dark:bg-gray-700 dark:text-gray-400">
-                                <tr>
-                                    <th scope="col" class="p-4"><input type="checkbox" @click="toggleAll"></th>
-                                    <th scope="col" class="py-3 px-6">Nama Buku</th>
-                                    <th scope="col" class="py-3 px-6">Tahun</th>
-                                    <th scope="col" class="py-3 px-6">Lokasi</th>
-                                    <th scope="col" class="py-3 px-6">Aksi</th>
-                                </tr>
-                            </thead>
-                            {{-- Table Body --}}
-                            <tbody>
-                                @forelse ($books as $book)
-                                    <tr class="bg-white border-b dark:bg-gray-800 dark:border-gray-700">
-                                        <td class="p-4"><input type="checkbox" :value="{{ $book->id }}"
-                                                x-model="selectedIds"></td>
-                                        <td class="py-4 px-6 font-semibold">{{ $book->name }}</td>
-                                        <td class="py-4 px-6">{{ $book->purchase_year }}</td>
-                                        <td class="py-4 px-6 text-xs">{{ $book->building->name }} /
-                                            {{ $book->room->name }}</td>
-                                        <td class="py-4 px-6"><a href="{{ route('assets.show', $book->id) }}"
-                                                class="text-blue-500 hover:underline">Detail</a></td>
-                                    </tr>
-                                @empty
-                                    <tr>
-                                        <td colspan="5" class="text-center py-4">Tidak ada data buku.</td>
-                                    </tr>
-                                @endforelse
-                            </tbody>
-                        </table>
-                    </div>
-                    <div class="mt-4">{{ $books->links() }}</div>
+                <div class="pt-4 border-t border-slate-100 mt-4 text-[11px] text-slate-400 flex items-center justify-between">
+                    <span>Total Keseluruhan</span>
+                    <span class="font-bold text-slate-800">{{ number_format($totalBooks) }} Unit Buku</span>
                 </div>
             </div>
+
         </div>
+
+        {{-- ========================================================================= --}}
+        {{-- TABLE CONTAINER WITH ADVANCED FILTERS & BATCH ACTIONS                    --}}
+        {{-- ========================================================================= --}}
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            
+            {{-- Filter & Search Toolbar --}}
+            <div class="p-5 border-b border-slate-100 bg-slate-50/40">
+                <form method="GET" action="{{ route('books.index') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+                    
+                    {{-- Search Input (Span 5) --}}
+                    <div class="lg:col-span-5 relative">
+                        <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                            </svg>
+                        </div>
+                        <input type="text" 
+                               name="search" 
+                               value="{{ $search }}" 
+                               placeholder="Cari judul buku atau kode aset YPT..." 
+                               class="w-full pl-10 pr-3.5 py-2 text-xs rounded-xl border-slate-200 focus:border-rose-500 focus:ring-rose-500 placeholder-slate-400 shadow-2xs">
+                    </div>
+
+                    {{-- Filter Tahun (Span 2) --}}
+                    <div class="lg:col-span-2">
+                        <select name="year" class="w-full py-2 px-3 text-xs rounded-xl border-slate-200 focus:border-rose-500 focus:ring-rose-500 shadow-2xs text-slate-700 font-medium">
+                            <option value="all">Semua Tahun</option>
+                            @foreach($availableYears as $y)
+                                <option value="{{ $y }}" {{ $year == $y ? 'selected' : '' }}>Tahun {{ $y }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    {{-- Filter Kondisi (Span 2) --}}
+                    <div class="lg:col-span-2">
+                        <select name="status" class="w-full py-2 px-3 text-xs rounded-xl border-slate-200 focus:border-rose-500 focus:ring-rose-500 shadow-2xs text-slate-700 font-medium">
+                            <option value="all">Semua Kondisi</option>
+                            <option value="Baik" {{ $status == 'Baik' ? 'selected' : '' }}>Baik</option>
+                            <option value="Rusak Ringan" {{ $status == 'Rusak Ringan' ? 'selected' : '' }}>Rusak Ringan</option>
+                            <option value="Rusak Berat" {{ $status == 'Rusak Berat' ? 'selected' : '' }}>Rusak Berat</option>
+                        </select>
+                    </div>
+
+                    {{-- Filter Ruangan (Span 2) --}}
+                    <div class="lg:col-span-2">
+                        <select name="room_id" class="w-full py-2 px-3 text-xs rounded-xl border-slate-200 focus:border-rose-500 focus:ring-rose-500 shadow-2xs text-slate-700 font-medium">
+                            <option value="all">Semua Ruangan</option>
+                            @foreach($rooms as $r)
+                                <option value="{{ $r->id }}" {{ $roomId == $r->id ? 'selected' : '' }}>{{ $r->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    {{-- Submit & Reset Buttons (Span 1) --}}
+                    <div class="lg:col-span-1 flex items-center gap-1.5">
+                        <button type="submit" 
+                                class="w-full py-2 px-3 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs rounded-xl transition-colors shadow-2xs flex items-center justify-center"
+                                title="Terapkan Filter">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" /></svg>
+                        </button>
+                        @if($search || ($year && $year !== 'all') || ($status && $status !== 'all') || ($roomId && $roomId !== 'all'))
+                        <a href="{{ route('books.index') }}" 
+                           class="py-2 px-2.5 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs rounded-xl transition-colors flex items-center justify-center shrink-0" 
+                           title="Reset Filter">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+                        </a>
+                        @endif
+                    </div>
+
+                </form>
+            </div>
+
+            {{-- Floating / Sticky Batch Action Bar when items selected --}}
+            <div x-show="selectedIds.length > 0" 
+                 x-cloak
+                 x-transition:enter="transition ease-out duration-200"
+                 x-transition:enter-start="opacity-0 -translate-y-2"
+                 x-transition:enter-end="opacity-100 translate-y-0"
+                 class="px-5 py-3 bg-rose-50/90 border-b border-rose-200 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2">
+                    <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-rose-600 text-white font-bold text-xs">
+                        <span x-text="selectedIds.length"></span>
+                    </span>
+                    <span class="text-xs font-bold text-rose-900">Buku dipilih untuk operasi massal</span>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button" @click="exportExcel(true)"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-2xs">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                        <span>Export Excel Terpilih (<span x-text="selectedIds.length"></span>)</span>
+                    </button>
+
+                    <button type="button" @click="downloadPdf(true)"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-all shadow-2xs">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" /></svg>
+                        <span>Laporan PDF Terpilih</span>
+                    </button>
+
+                    <button type="button" @click="printLabels(true)"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-all shadow-2xs">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" /></svg>
+                        <span>Cetak Label QR</span>
+                    </button>
+
+                    <button type="button" @click="clearSelection()"
+                            class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-600 text-xs font-semibold border border-slate-200 transition-colors">
+                        Batal
+                    </button>
+                </div>
+            </div>
+
+            {{-- Table Content --}}
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-slate-600">
+                    <thead class="text-[11px] font-bold text-slate-500 uppercase tracking-wider bg-slate-50 border-b border-slate-200/80">
+                        <tr>
+                            <th scope="col" class="py-3 px-4 w-10 text-center">
+                                <input type="checkbox" 
+                                       x-model="selectAll" 
+                                       @change="toggleAll()" 
+                                       class="rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer">
+                            </th>
+                            <th scope="col" class="py-3 px-4">Kode Aset YPT</th>
+                            <th scope="col" class="py-3 px-4">Judul Buku / Pustaka</th>
+                            <th scope="col" class="py-3 px-4 text-center">Tahun</th>
+                            <th scope="col" class="py-3 px-4">Lokasi Ruang</th>
+                            <th scope="col" class="py-3 px-4 text-center">Kondisi</th>
+                            <th scope="col" class="py-3 px-4">Penanggung Jawab</th>
+                            <th scope="col" class="py-3 px-4 text-center w-28">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 text-xs">
+                        @forelse ($books as $book)
+                            <tr class="hover:bg-rose-50/20 transition-colors group">
+                                {{-- Checkbox --}}
+                                <td class="py-3.5 px-4 text-center">
+                                    <input type="checkbox" 
+                                           :value="{{ $book->id }}" 
+                                           x-model="selectedIds"
+                                           @change="updateSelectAllState()"
+                                           class="book-checkbox rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer">
+                                </td>
+
+                                {{-- Kode Aset YPT --}}
+                                <td class="py-3.5 px-4 font-mono font-medium text-slate-800">
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] border border-slate-200">
+                                        {{ $book->asset_code_ypt ?? '-' }}
+                                    </span>
+                                </td>
+
+                                {{-- Judul Buku --}}
+                                <td class="py-3.5 px-4">
+                                    <div class="font-bold text-slate-800 group-hover:text-rose-600 transition-colors">
+                                        {{ $book->name }}
+                                    </div>
+                                    <div class="text-[11px] text-slate-400 mt-0.5 flex items-center gap-2">
+                                        <span>Sumber: {{ $book->fundingSource->name ?? 'Belanja Sekolah' }}</span>
+                                        @if($book->purchase_cost > 0)
+                                        <span class="text-slate-300">&bull;</span>
+                                        <span class="font-semibold text-slate-600">Rp {{ number_format($book->purchase_cost, 0, ',', '.') }}</span>
+                                        @endif
+                                    </div>
+                                </td>
+
+                                {{-- Tahun Pembelian --}}
+                                <td class="py-3.5 px-4 text-center">
+                                    <span class="inline-flex px-2 py-0.5 rounded-md text-[11px] font-bold bg-slate-100 text-slate-700">
+                                        {{ $book->purchase_year ?? '-' }}
+                                    </span>
+                                </td>
+
+                                {{-- Lokasi --}}
+                                <td class="py-3.5 px-4">
+                                    <div class="font-semibold text-slate-800 flex items-center gap-1.5">
+                                        <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/></svg>
+                                        <span>{{ $book->room->name ?? 'Belum Diatur' }}</span>
+                                    </div>
+                                    <div class="text-[11px] text-slate-400 ml-5">
+                                        {{ $book->building->name ?? '-' }}
+                                    </div>
+                                </td>
+
+                                {{-- Kondisi Fisik --}}
+                                <td class="py-3.5 px-4 text-center">
+                                    @php
+                                        $cond = strtolower($book->status ?? 'baik');
+                                    @endphp
+                                    @if($cond === 'baik' || empty($book->status))
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1"></span>
+                                            Baik
+                                        </span>
+                                    @elseif(str_contains($cond, 'ringan'))
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-amber-500 mr-1"></span>
+                                            Rusak Ringan
+                                        </span>
+                                    @else
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-rose-500 mr-1"></span>
+                                            {{ $book->status }}
+                                        </span>
+                                    @endif
+                                </td>
+
+                                {{-- PIC --}}
+                                <td class="py-3.5 px-4 text-xs text-slate-600">
+                                    {{ $book->personInCharge->name ?? '-' }}
+                                </td>
+
+                                {{-- Action --}}
+                                <td class="py-3.5 px-4 text-center">
+                                    <div class="inline-flex items-center gap-1">
+                                        <a href="{{ route('assets.show', $book->id) }}" 
+                                           class="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                                           title="Lihat Detail Aset">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                                        </a>
+                                        <a href="{{ route('assets.printLabels') }}?ids={{ $book->id }}" 
+                                           target="_blank"
+                                           class="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
+                                           title="Cetak Label QR">
+                                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/></svg>
+                                        </a>
+                                    </div>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="8" class="text-center py-12">
+                                    <div class="flex flex-col items-center justify-center space-y-2">
+                                        <div class="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-400">
+                                            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                                            </svg>
+                                        </div>
+                                        <p class="text-sm font-bold text-slate-700">Tidak ada data buku yang sesuai filter.</p>
+                                        <p class="text-xs text-slate-400">Coba ubah kata kunci pencarian atau sesuaikan opsi filter.</p>
+                                    </div>
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+
+            {{-- Table Footer & Pagination --}}
+            <div class="px-6 py-4 border-t border-slate-100 bg-slate-50/40 flex flex-col sm:flex-row justify-between items-center gap-4">
+                <div class="text-xs font-semibold text-slate-500">
+                    Menampilkan <span class="font-bold text-slate-800">{{ $books->firstItem() ?? 0 }}</span> - <span class="font-bold text-slate-800">{{ $books->lastItem() ?? 0 }}</span> dari <span class="font-bold text-slate-800">{{ number_format($books->total()) }}</span> Buku
+                </div>
+                <div>
+                    {{ $books->links() }}
+                </div>
+            </div>
+
+        </div>
+
     </div>
 
     @push('scripts')
         <script>
-            // AlpineJS logic
-            function pageData() {
+            function bookPage() {
                 return {
                     selectedIds: [],
-                    toggleAll(event) {
-                        let checkboxes = document.querySelectorAll('tbody input[type="checkbox"]');
-                        // Jika checkbox master dicentang, isi selectedIds dengan semua value. Jika tidak, kosongkan.
-                        this.selectedIds = event.target.checked ? Array.from(checkboxes).map(cb => parseInt(cb.value)) : [];
-                    },
-                    downloadSelected(format) {
-                        const ids = this.selectedIds.join(',');
-                        if (ids) {
-                            // Tentukan URL berdasarkan format yang diminta
-                            let url = format === 'excel' ?
-                                '{{ route('books.exportExcel') }}' :
-                                '{{ route('books.downloadPDF') }}';
-
-                            // Buka URL di tab yang sama untuk memulai download
-                            window.location.href = `${url}?ids=${ids}`;
+                    selectAll: false,
+                    toggleAll() {
+                        const checkboxes = document.querySelectorAll('.book-checkbox');
+                        if (this.selectAll) {
+                            this.selectedIds = Array.from(checkboxes).map(cb => parseInt(cb.value));
+                        } else {
+                            this.selectedIds = [];
                         }
                     },
-                    printSelected() {
-                        const ids = this.selectedIds.join(',');
-                        if (ids) {
-                            const url = `{{ route('assets.printLabels') }}?ids=${ids}`;
-                            // Buka di tab baru untuk halaman cetak
-                            window.open(url, '_blank');
+                    updateSelectAllState() {
+                        const checkboxes = document.querySelectorAll('.book-checkbox');
+                        this.selectAll = checkboxes.length > 0 && checkboxes.length === this.selectedIds.length;
+                    },
+                    exportExcel(selectedOnly = false) {
+                        let url = '{{ route('books.exportExcel') }}';
+                        const params = new URLSearchParams(window.location.search);
+                        if (selectedOnly && this.selectedIds.length > 0) {
+                            params.set('ids', this.selectedIds.join(','));
+                        } else {
+                            params.delete('ids');
                         }
+                        window.location.href = `${url}?${params.toString()}`;
+                    },
+                    downloadPdf(selectedOnly = false) {
+                        let url = '{{ route('books.downloadPDF') }}';
+                        const params = new URLSearchParams(window.location.search);
+                        if (selectedOnly && this.selectedIds.length > 0) {
+                            params.set('ids', this.selectedIds.join(','));
+                        } else {
+                            params.delete('ids');
+                        }
+                        window.location.href = `${url}?${params.toString()}`;
+                    },
+                    printLabels(selectedOnly = false) {
+                        let url = '{{ route('assets.printLabels') }}';
+                        if (selectedOnly && this.selectedIds.length > 0) {
+                            url += `?ids=${this.selectedIds.join(',')}`;
+                        }
+                        window.open(url, '_blank');
+                    },
+                    clearSelection() {
+                        this.selectedIds = [];
+                        this.selectAll = false;
+                        const checkboxes = document.querySelectorAll('.book-checkbox');
+                        checkboxes.forEach(cb => cb.checked = false);
                     }
                 };
             }
-            // Chart.js rendering
-            document.addEventListener('DOMContentLoaded', function() {
-                const ctx = document.getElementById('booksChart').getContext('2d');
+
+            document.addEventListener('DOMContentLoaded', function () {
+                const canvas = document.getElementById('booksChart');
+                if (!canvas) return;
+
+                const ctx = canvas.getContext('2d');
+                const labels = @json($chartLabels);
+                const data = @json($chartValues);
+
+                const gradient = ctx.createLinearGradient(0, 0, 0, 260);
+                gradient.addColorStop(0, 'rgba(225, 29, 72, 0.22)');
+                gradient.addColorStop(1, 'rgba(225, 29, 72, 0.01)');
+
                 new Chart(ctx, {
                     type: 'line',
                     data: {
-                        labels: @json($chartLabels),
+                        labels: labels,
                         datasets: [{
                             label: 'Jumlah Buku Diadakan',
-                            data: @json($chartValues),
-                            borderColor: 'rgba(75, 192, 192, 1)',
-                            backgroundColor: 'rgba(75, 192, 192, 0.2)',
+                            data: data,
+                            borderColor: '#e11d48',
+                            backgroundColor: gradient,
+                            borderWidth: 2.5,
                             fill: true,
-                            tension: 0.1
+                            tension: 0.35,
+                            pointBackgroundColor: '#ffffff',
+                            pointBorderColor: '#e11d48',
+                            pointBorderWidth: 2.5,
+                            pointRadius: 4,
+                            pointHoverRadius: 6,
                         }]
                     },
                     options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: {
+                                backgroundColor: '#0f172a',
+                                titleColor: '#ffffff',
+                                bodyColor: '#f1f5f9',
+                                padding: 10,
+                                cornerRadius: 10,
+                                callbacks: {
+                                    label: function (context) {
+                                        return ` ${context.parsed.y} Unit Buku`;
+                                    }
+                                }
+                            }
+                        },
                         scales: {
                             y: {
-                                beginAtZero: true
+                                beginAtZero: true,
+                                grid: { color: '#f1f5f9', drawBorder: false },
+                                ticks: { 
+                                    color: '#64748b', 
+                                    font: { family: 'Outfit, sans-serif', size: 11 },
+                                    precision: 0
+                                }
+                            },
+                            x: {
+                                grid: { display: false },
+                                ticks: { color: '#64748b', font: { family: 'Outfit, sans-serif', size: 11 } }
                             }
                         }
                     }

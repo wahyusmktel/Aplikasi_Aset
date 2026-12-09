@@ -11,8 +11,11 @@ class ProcurementHandover extends Model
 
     protected $fillable = [
         'procurement_id', 'type', 'document_number', 'handover_date', 
-        'from_name', 'from_user_id', 'to_name', 'to_user_id', 
-        'to_department_id', 'to_person_in_charge_id', 'notes'
+        'from_name', 'from_position', 'from_user_id', 'from_employee_id',
+        'to_name', 'to_position', 'to_user_id', 'to_employee_id',
+        'to_department_id', 'to_person_in_charge_id',
+        'headmaster_employee_id', 'headmaster_name', 'headmaster_position',
+        'notes'
     ];
 
     protected $casts = [
@@ -42,5 +45,20 @@ class ProcurementHandover extends Model
     public function toPersonInCharge()
     {
         return $this->belongsTo(PersonInCharge::class, 'to_person_in_charge_id');
+    }
+
+    public function fromEmployee()
+    {
+        return $this->belongsTo(Employee::class, 'from_employee_id');
+    }
+
+    public function toEmployee()
+    {
+        return $this->belongsTo(Employee::class, 'to_employee_id');
+    }
+
+    public function headmasterEmployee()
+    {
+        return $this->belongsTo(Employee::class, 'headmaster_employee_id');
     }
 }

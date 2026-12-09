@@ -10,13 +10,84 @@
         </div>
     </x-slot>
 
-    <div class="py-12" x-data="{ 
-        showBastReceived: false, 
-        showBastUnit: false, 
-        showAssetConversion: false,
-        activeAssetItem: {{ $procurement->items->where('is_converted_to_asset', false)->first()->id ?? 0 }}
-    }">
+    @php
+        $bastVendor = $procurement->handovers->where('type', 'vendor_to_school')->first();
+        $bastUnit = $procurement->handovers->where('type', 'school_to_unit')->first();
+
+        $defaultSchoolRepEmpId = $wakaSarpra?->id ?? '';
+        $defaultSchoolRepName = $wakaSarpra?->name ?? (Auth::user()?->name ?? '');
+        $defaultSchoolRepPos = $wakaSarpra ? 'Waka Bid. Sarpra IT dan Lab' : 'Waka Sarana Prasarana';
+        $defaultHeadmasterEmpId = $headmaster?->id ?? '';
+        $defaultHeadmasterName = $headmaster?->name ?? '';
+        $defaultHeadmasterPos = 'Kepala Sekolah';
+
+        $employeesJson = $employees->map(fn($e) => [
+            'id' => (string) $e->id,
+            'name' => $e->name,
+            'position' => $e->position ?: '',
+        ])->values();
+
+        $buildBastPayload = function ($h) use (
+            $procurement,
+            $defaultSchoolRepEmpId,
+            $defaultSchoolRepName,
+            $defaultSchoolRepPos,
+            $defaultHeadmasterEmpId,
+            $defaultHeadmasterName,
+            $defaultHeadmasterPos
+        ) {
+            if (!$h) return null;
+            $isUnit = $h->type === 'school_to_unit';
+            return [
+                'type' => $h->type,
+                'actionUrl' => route('procurements.updateBast', [$procurement, $h->type]),
+                'document_number' => $h->document_number,
+                'handover_date' => $h->handover_date ? $h->handover_date->format('Y-m-d') : date('Y-m-d'),
+                'from_employee_id' => $isUnit
+                    ? (string) ($h->from_employee_id ?? ($h->from_name ? '' : $defaultSchoolRepEmpId))
+                    : (string) ($h->from_employee_id ?? ''),
+                'from_name' => $isUnit
+                    ? ($h->from_name ?: ($h->fromEmployee?->name ?? $defaultSchoolRepName))
+                    : ($h->from_name ?: ''),
+                'from_position' => $isUnit
+                    ? ($h->from_position ?: ($h->fromEmployee?->position ?: $defaultSchoolRepPos))
+                    : ($h->from_position ?: ('Perwakilan Rekanan (' . ($procurement->vendor->name ?? '-') . ')')),
+                'to_employee_id' => !$isUnit
+                    ? (string) ($h->to_employee_id ?? ($h->to_name ? '' : $defaultSchoolRepEmpId))
+                    : (string) ($h->to_employee_id ?? ''),
+                'to_name' => !$isUnit
+                    ? ($h->to_name ?: ($h->toEmployee?->name ?? $defaultSchoolRepName))
+                    : ($h->to_name ?: ''),
+                'to_position' => !$isUnit
+                    ? ($h->to_position ?: ($h->toEmployee?->position ?: $defaultSchoolRepPos))
+                    : ($h->to_position ?: ($h->toPersonInCharge->name ?? $h->toDepartment->name ?? '')),
+                'to_person_in_charge_id' => (string) ($h->to_person_in_charge_id ?? ''),
+                'to_department_id' => (string) ($h->to_department_id ?? ''),
+                'headmaster_employee_id' => (string) ($h->headmaster_employee_id ?? ($h->headmaster_name ? '' : $defaultHeadmasterEmpId)),
+                'headmaster_name' => $h->headmaster_name ?: ($h->headmasterEmployee?->name ?? $defaultHeadmasterName),
+                'headmaster_position' => $h->headmaster_position ?: ($h->headmasterEmployee?->position ?: $defaultHeadmasterPos),
+                'notes' => $h->notes ?? '',
+            ];
+        };
+
+        $bastPayloads = [
+            'vendor_to_school' => $buildBastPayload($bastVendor),
+            'school_to_unit' => $buildBastPayload($bastUnit),
+        ];
+    @endphp
+
+    <div class="py-12" x-data="procurementShowData()">
         <div class="max-w-7xl mx-auto sm:px-6 lg:px-8 space-y-8 pb-20">
+            @if (isset($errors) && $errors->any())
+                <div class="bg-red-50 border border-red-200 text-red-700 px-6 py-4 rounded-2xl text-sm">
+                    <div class="font-bold mb-1">Gagal menyimpan perubahan:</div>
+                    <ul class="list-disc list-inside space-y-0.5 text-xs">
+                        @foreach ($errors->all() as $err)
+                            <li>{{ $err }}</li>
+                        @endforeach
+                    </ul>
+                </div>
+            @endif
             
             <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
                 <!-- Left Side: Main Detail -->
@@ -108,20 +179,27 @@
                                         <div class="w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs {{ $procurement->status != 'pending' ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-400' }}">1</div>
                                         <div class="flex-1 w-0.5 bg-gray-100 dark:bg-gray-800 my-1"></div>
                                     </div>
-                                    <div class="pb-6">
+                                    <div class="pb-6 flex-1 min-w-0">
                                         <h4 class="font-bold text-sm mb-1 text-gray-800 dark:text-white">Terima dari Vendor</h4>
-                                        @php
-                                            $bastVendor = $procurement->handovers->where('type', 'vendor_to_school')->first();
-                                        @endphp
 
                                         @if($bastVendor)
-                                            <p class="text-[10px] text-gray-400 mb-2 uppercase tracking-tighter">{{ $bastVendor->document_number }}</p>
-                                            <a href="{{ route('procurements.downloadBast', [$procurement, 'vendor_to_school']) }}" class="inline-flex items-center text-xs font-bold text-primary-600 hover:text-primary-700">
-                                                <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
-                                                Unduh PDF
-                                            </a>
+                                            <p class="text-[10px] text-gray-400 mb-1.5 uppercase tracking-tighter">{{ $bastVendor->document_number }}</p>
+                                            <div class="text-[11px] text-gray-500 dark:text-gray-400 mb-2.5 space-y-0.5">
+                                                <div class="truncate"><span class="font-semibold text-gray-600 dark:text-gray-300">Pihak I:</span> {{ $bastVendor->from_name ?: '-' }}</div>
+                                                <div class="truncate"><span class="font-semibold text-gray-600 dark:text-gray-300">Pihak II:</span> {{ $bastVendor->to_name ?: ($bastVendor->toEmployee?->name ?? $defaultSchoolRepName) }}</div>
+                                            </div>
+                                            <div class="flex flex-wrap items-center gap-3">
+                                                <a href="{{ route('procurements.downloadBast', [$procurement, 'vendor_to_school']) }}" class="inline-flex items-center text-xs font-bold text-primary-600 hover:text-primary-700">
+                                                    <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                                                    Unduh PDF
+                                                </a>
+                                                <button type="button" @click="openEditBast('vendor_to_school')" class="inline-flex items-center text-xs font-bold text-amber-600 hover:text-amber-700 cursor-pointer">
+                                                    <svg class="w-3.5 h-3.5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
+                                                    Edit Pihak
+                                                </button>
+                                            </div>
                                         @else
-                                            <button @click="showBastReceived = true" class="text-xs font-bold text-gray-400 hover:text-primary-600 transition-colors italic italicunderline decoration-dotted underline-offset-4 pointer-events-auto cursor-pointer">Belum Dibuat &rarr;</button>
+                                            <button @click="showBastReceived = true" class="text-xs font-bold text-gray-400 hover:text-primary-600 transition-colors italic underline decoration-dotted underline-offset-4 pointer-events-auto cursor-pointer">Belum Dibuat &rarr;</button>
                                         @endif
                                     </div>
                                 </div>
@@ -131,20 +209,27 @@
                                     <div class="flex flex-col items-center">
                                         <div class="w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs {{ $procurement->status == 'unit_delivered' ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-400' }}">2</div>
                                     </div>
-                                    <div>
+                                    <div class="flex-1 min-w-0">
                                         <h4 class="font-bold text-sm mb-1 text-gray-800 dark:text-white">Serah Terima ke Unit</h4>
-                                        @php
-                                            $bastUnit = $procurement->handovers->where('type', 'school_to_unit')->first();
-                                        @endphp
 
                                         @if($bastUnit)
-                                            <p class="text-[10px] text-gray-400 mb-2 uppercase tracking-tighter">{{ $bastUnit->document_number }}</p>
-                                            <a href="{{ route('procurements.downloadBast', [$procurement, 'school_to_unit']) }}" class="inline-flex items-center text-xs font-bold text-primary-600 hover:text-primary-700">
-                                                <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
-                                                Unduh PDF
-                                            </a>
+                                            <p class="text-[10px] text-gray-400 mb-1.5 uppercase tracking-tighter">{{ $bastUnit->document_number }}</p>
+                                            <div class="text-[11px] text-gray-500 dark:text-gray-400 mb-2.5 space-y-0.5">
+                                                <div class="truncate"><span class="font-semibold text-gray-600 dark:text-gray-300">Pihak I:</span> {{ $bastUnit->from_name ?: ($bastUnit->fromEmployee?->name ?? $defaultSchoolRepName) }}</div>
+                                                <div class="truncate"><span class="font-semibold text-gray-600 dark:text-gray-300">Pihak II:</span> {{ $bastUnit->to_name ?: '-' }}</div>
+                                            </div>
+                                            <div class="flex flex-wrap items-center gap-3">
+                                                <a href="{{ route('procurements.downloadBast', [$procurement, 'school_to_unit']) }}" class="inline-flex items-center text-xs font-bold text-primary-600 hover:text-primary-700">
+                                                    <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                                                    Unduh PDF
+                                                </a>
+                                                <button type="button" @click="openEditBast('school_to_unit')" class="inline-flex items-center text-xs font-bold text-amber-600 hover:text-amber-700 cursor-pointer">
+                                                    <svg class="w-3.5 h-3.5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
+                                                    Edit Pihak
+                                                </button>
+                                            </div>
                                         @elseif($bastVendor)
-                                            <button @click="showBastUnit = true" class="text-xs font-bold text-gray-400 hover:text-primary-600 transition-colors italic underline decoration-dotted underline-offset-4">Buat BAST Unit &rarr;</button>
+                                            <button @click="showBastUnit = true" class="text-xs font-bold text-gray-400 hover:text-primary-600 transition-colors italic underline decoration-dotted underline-offset-4 cursor-pointer">Buat BAST Unit &rarr;</button>
                                         @else
                                             <span class="text-xs font-medium text-gray-300 italic">Menunggu Penerimaan...</span>
                                         @endif
@@ -367,32 +452,77 @@
             <div class="flex items-center justify-center min-h-screen px-4 p-8">
                 <div class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm transition-opacity" @click="showBastReceived = false"></div>
                 
-                <div class="relative bg-white dark:bg-gray-950 rounded-3xl shadow-2xl w-full max-w-md overflow-hidden animate-slideUp border border-gray-100 dark:border-gray-800">
-                    <form action="{{ route('procurements.received', $procurement) }}" method="POST" class="p-10">
+                <div class="relative bg-white dark:bg-gray-950 rounded-3xl shadow-2xl w-full max-w-2xl overflow-hidden animate-slideUp border border-gray-100 dark:border-gray-800">
+                    <form action="{{ route('procurements.received', $procurement) }}" method="POST" class="p-8 space-y-6">
                         @csrf
-                        <h2 class="text-2xl font-black text-gray-800 dark:text-white mb-6">Penerimaan Barang</h2>
+                        <div class="flex items-center justify-between border-b border-gray-100 dark:border-gray-800 pb-4">
+                            <div>
+                                <h2 class="text-2xl font-black text-gray-800 dark:text-white">Penerimaan Barang (BAST Vendor)</h2>
+                                <p class="text-xs text-gray-400 mt-0.5">Tentukan nomor BAST dan para pihak serah terima.</p>
+                            </div>
+                            <button type="button" @click="showBastReceived = false" class="p-2 text-gray-400 hover:text-gray-600 rounded-xl">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                            </button>
+                        </div>
                         
-                        <div class="space-y-6">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div>
-                                <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">No. BAST Vendor</label>
+                                <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-1.5">No. BAST Vendor</label>
                                 <input type="text" name="document_number" required placeholder="Contoh: BAST/{{ date('Y') }}/001"
-                                    class="w-full px-4 py-3 rounded-2xl border-gray-100 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 focus:border-primary-500 focus:ring-primary-500">
+                                    class="w-full px-4 py-2.5 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 text-sm focus:border-primary-500 focus:ring-primary-500">
                             </div>
                             <div>
-                                <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">Tanggal Terima</label>
+                                <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-1.5">Tanggal Terima</label>
                                 <input type="date" name="handover_date" required value="{{ date('Y-m-d') }}"
-                                    class="w-full px-4 py-3 rounded-2xl border-gray-100 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 focus:border-primary-500 focus:ring-primary-500">
-                            </div>
-                            <div>
-                                <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">Nama Penyerah (Vendor)</label>
-                                <input type="text" name="from_name" required x-bind:value="'{{ $procurement->vendor->contact_person }}'"
-                                    class="w-full px-4 py-3 rounded-2xl border-gray-100 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 focus:border-primary-500 focus:ring-primary-500">
+                                    class="w-full px-4 py-2.5 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 text-sm focus:border-primary-500 focus:ring-primary-500">
                             </div>
                         </div>
 
-                        <div class="flex justify-end pt-8 space-x-4">
-                            <button type="button" @click="showBastReceived = false" class="px-6 py-3 font-bold text-gray-500 hover:text-gray-700">Batal</button>
-                            <button type="submit" class="px-8 py-3 bg-primary-600 hover:bg-primary-700 text-white font-bold rounded-2xl shadow-lg shadow-primary-500/30 transition-all">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            {{-- Pihak Pertama: Vendor --}}
+                            <div class="p-4 rounded-2xl bg-gray-50 dark:bg-gray-900/50 border border-gray-100 dark:border-gray-800 space-y-3">
+                                <div class="text-[11px] font-black uppercase tracking-wider text-primary-600">Pihak Pertama (Vendor)</div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Nama Penyerah</label>
+                                    <input type="text" name="from_name" required value="{{ $procurement->vendor->contact_person }}"
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Jabatan / Perwakilan</label>
+                                    <input type="text" name="from_position" value="Perwakilan Rekanan ({{ $procurement->vendor->name }})"
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                </div>
+                            </div>
+
+                            {{-- Pihak Kedua: Sekolah --}}
+                            <div class="p-4 rounded-2xl bg-gray-50 dark:bg-gray-900/50 border border-gray-100 dark:border-gray-800 space-y-3">
+                                <div class="text-[11px] font-black uppercase tracking-wider text-primary-600">Pihak Kedua (Sekolah)</div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Pilih Pegawai (Opsional)</label>
+                                    <select name="to_employee_id" x-model="newVendor.to_employee_id" @change="applyEmployee(newVendor, 'to', $event.target.value, '{{ addslashes($defaultSchoolRepPos) }}')"
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                        <option value="">-- Input Manual / Custom --</option>
+                                        @foreach($employees as $emp)
+                                            <option value="{{ $emp->id }}">{{ $emp->name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Nama Penerima</label>
+                                    <input type="text" name="to_name" x-model="newVendor.to_name" required
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Jabatan</label>
+                                    <input type="text" name="to_position" x-model="newVendor.to_position"
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="flex justify-end pt-2 space-x-3">
+                            <button type="button" @click="showBastReceived = false" class="px-5 py-2.5 font-bold text-sm text-gray-500 hover:text-gray-700 cursor-pointer">Batal</button>
+                            <button type="submit" class="px-7 py-2.5 bg-primary-600 hover:bg-primary-700 text-white text-sm font-bold rounded-2xl shadow-lg shadow-primary-500/30 transition-all cursor-pointer">
                                 Proses Penerimaan
                             </button>
                         </div>
@@ -406,41 +536,131 @@
             <div class="flex items-center justify-center min-h-screen px-4 p-8">
                 <div class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm transition-opacity" @click="showBastUnit = false"></div>
                 
-                <div class="relative bg-white dark:bg-gray-950 rounded-3xl shadow-2xl w-full max-w-md overflow-hidden animate-slideUp border border-gray-100 dark:border-gray-800">
-                    <form action="{{ route('procurements.handoverUnit', $procurement) }}" method="POST" class="p-10">
+                <div class="relative bg-white dark:bg-gray-950 rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden animate-slideUp border border-gray-100 dark:border-gray-800">
+                    <form action="{{ route('procurements.handoverUnit', $procurement) }}" method="POST" class="p-8 space-y-6 max-h-[90vh] overflow-y-auto">
                         @csrf
-                        <h2 class="text-2xl font-black text-gray-800 dark:text-white mb-6">Penyerahan ke Unit</h2>
+                        <div class="flex items-center justify-between border-b border-gray-100 dark:border-gray-800 pb-4">
+                            <div>
+                                <h2 class="text-2xl font-black text-gray-800 dark:text-white">Penyerahan ke Unit</h2>
+                                <p class="text-xs text-gray-400 mt-0.5">Kustomisasi pihak penyerah (Pihak Pertama), penerima unit (Pihak Kedua), dan mengetahui.</p>
+                            </div>
+                            <button type="button" @click="showBastUnit = false" class="p-2 text-gray-400 hover:text-gray-600 rounded-xl">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                            </button>
+                        </div>
                         
-                        <div class="space-y-6">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div>
-                                <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">No. BAST Unit</label>
+                                <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-1.5">No. BAST Unit</label>
                                 <input type="text" name="document_number" required placeholder="Contoh: BAST-UNIT/{{ date('Y') }}/001"
-                                    class="w-full px-4 py-3 rounded-2xl border-gray-100 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 focus:border-primary-500 focus:ring-primary-500">
+                                    class="w-full px-4 py-2.5 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm focus:border-primary-500 focus:ring-primary-500">
                             </div>
                             <div>
-                                <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">Tanggal Serah</label>
+                                <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-1.5">Tanggal Serah</label>
                                 <input type="date" name="handover_date" required value="{{ date('Y-m-d') }}"
-                                    class="w-full px-4 py-3 rounded-2xl border-gray-100 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 focus:border-primary-500 focus:ring-primary-500">
-                            </div>
-                            <div>
-                                <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">Penanggung Jawab Penerima</label>
-                                <select name="to_person_in_charge_id" required class="w-full px-4 py-3 rounded-2xl border-gray-100 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 focus:border-primary-500 focus:ring-primary-500 shadow-sm">
-                                    <option value="">Pilih Penanggung Jawab</option>
-                                    @foreach($personsInCharge as $pic)
-                                        <option value="{{ $pic->id }}">{{ $pic->name }}</option>
-                                    @endforeach
-                                </select>
-                            </div>
-                            <div>
-                                <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">Nama Penerima (Unit)</label>
-                                <input type="text" name="to_name" required
-                                    class="w-full px-4 py-3 rounded-2xl border-gray-100 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 focus:border-primary-500 focus:ring-primary-500">
+                                    class="w-full px-4 py-2.5 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm focus:border-primary-500 focus:ring-primary-500">
                             </div>
                         </div>
 
-                        <div class="flex justify-end pt-8 space-x-4">
-                            <button type="button" @click="showBastUnit = false" class="px-6 py-3 font-bold text-gray-500 hover:text-gray-700">Batal</button>
-                            <button type="submit" class="px-8 py-3 bg-primary-600 hover:bg-primary-700 text-white font-bold rounded-2xl shadow-lg shadow-primary-500/30 transition-all">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            {{-- Pihak Pertama --}}
+                            <div class="p-4 rounded-2xl bg-gray-50 dark:bg-gray-900/50 border border-gray-100 dark:border-gray-800 space-y-3">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[11px] font-black uppercase tracking-wider text-primary-600">I. Pihak Pertama (Penyerah)</span>
+                                    <span x-show="newUnit.from_employee_id" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">TTD QR Aktif</span>
+                                    <span x-show="!newUnit.from_employee_id" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">TTD Fisik</span>
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Pilih dari Pegawai (Opsional)</label>
+                                    <select name="from_employee_id" x-model="newUnit.from_employee_id" @change="applyEmployee(newUnit, 'from', $event.target.value, '{{ addslashes($defaultSchoolRepPos) }}')"
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                        <option value="">-- Input Manual / Pihak Lain --</option>
+                                        @foreach($employees as $emp)
+                                            <option value="{{ $emp->id }}">{{ $emp->name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Nama Pihak Pertama</label>
+                                    <input type="text" name="from_name" x-model="newUnit.from_name" required
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Jabatan Pihak Pertama</label>
+                                    <input type="text" name="from_position" x-model="newUnit.from_position"
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                </div>
+                            </div>
+
+                            {{-- Pihak Kedua --}}
+                            <div class="p-4 rounded-2xl bg-gray-50 dark:bg-gray-900/50 border border-gray-100 dark:border-gray-800 space-y-3">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[11px] font-black uppercase tracking-wider text-primary-600">II. Pihak Kedua (Penerima)</span>
+                                    <span x-show="newUnit.to_employee_id" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">TTD QR Aktif</span>
+                                    <span x-show="!newUnit.to_employee_id" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">TTD Fisik</span>
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Pilih dari Pegawai (Opsional)</label>
+                                    <select name="to_employee_id" x-model="newUnit.to_employee_id" @change="applyEmployee(newUnit, 'to', $event.target.value, '')"
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                        <option value="">-- Input Manual / TTD Fisik --</option>
+                                        @foreach($employees as $emp)
+                                            <option value="{{ $emp->id }}">{{ $emp->name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Nama Penerima (Unit)</label>
+                                    <input type="text" name="to_name" x-model="newUnit.to_name" required
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Penanggung Jawab Penerima (PIC)</label>
+                                    <select name="to_person_in_charge_id" class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                        <option value="">Pilih Penanggung Jawab (Opsional)</option>
+                                        @foreach($personsInCharge as $pic)
+                                            <option value="{{ $pic->id }}">{{ $pic->name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Jabatan Kustom Pihak Kedua <span class="text-gray-400 font-normal">(opsional)</span></label>
+                                    <input type="text" name="to_position" x-model="newUnit.to_position" placeholder="Kosongkan untuk pakai nama PIC / Unit"
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- Mengetahui --}}
+                        <div class="p-4 rounded-2xl bg-gray-50 dark:bg-gray-900/50 border border-gray-100 dark:border-gray-800 space-y-3">
+                            <div class="text-[11px] font-black uppercase tracking-wider text-gray-500">Mengetahui (Atasan / Kepala Sekolah)</div>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Pegawai</label>
+                                    <select name="headmaster_employee_id" x-model="newUnit.headmaster_employee_id" @change="applyEmployee(newUnit, 'headmaster', $event.target.value, 'Kepala Sekolah')"
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                        <option value="">-- Input Manual --</option>
+                                        @foreach($employees as $emp)
+                                            <option value="{{ $emp->id }}">{{ $emp->name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Nama Mengetahui</label>
+                                    <input type="text" name="headmaster_name" x-model="newUnit.headmaster_name"
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Jabatan Mengetahui</label>
+                                    <input type="text" name="headmaster_position" x-model="newUnit.headmaster_position"
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="flex justify-end pt-2 space-x-3">
+                            <button type="button" @click="showBastUnit = false" class="px-5 py-2.5 font-bold text-sm text-gray-500 hover:text-gray-700 cursor-pointer">Batal</button>
+                            <button type="submit" class="px-7 py-2.5 bg-primary-600 hover:bg-primary-700 text-white text-sm font-bold rounded-2xl shadow-lg shadow-primary-500/30 transition-all cursor-pointer">
                                 Proses Penyerahan
                             </button>
                         </div>
@@ -448,6 +668,234 @@
                 </div>
             </div>
         </div>
+
+        <!-- Modal: Edit BAST & Pihak-Pihak Terkait -->
+        <div x-show="showEditBast" x-cloak class="fixed inset-0 z-50 overflow-y-auto">
+            <div class="flex items-center justify-center min-h-screen px-4 p-8">
+                <div class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm transition-opacity" @click="showEditBast = false"></div>
+                
+                <div class="relative bg-white dark:bg-gray-950 rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden animate-slideUp border border-gray-100 dark:border-gray-800">
+                    <form :action="editBast.actionUrl" method="POST" class="p-8 space-y-6 max-h-[90vh] overflow-y-auto">
+                        @csrf
+                        @method('PUT')
+
+                        <div class="flex items-center justify-between border-b border-gray-100 dark:border-gray-800 pb-4">
+                            <div>
+                                <div class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-700 mb-1"
+                                     x-text="editBast.type === 'school_to_unit' ? 'Edit BAST Serah Terima ke Unit' : 'Edit BAST Terima dari Vendor'"></div>
+                                <h2 class="text-2xl font-black text-gray-800 dark:text-white">Ubah Pihak & Detail BAST</h2>
+                                <p class="text-xs text-gray-400 mt-0.5">Perubahan akan langsung diterapkan saat mengunduh ulang PDF BAST.</p>
+                            </div>
+                            <button type="button" @click="showEditBast = false" class="p-2 text-gray-400 hover:text-gray-600 rounded-xl cursor-pointer">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                            </button>
+                        </div>
+
+                        {{-- Info Dokumen --}}
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-1.5">Nomor Dokumen BAST</label>
+                                <input type="text" name="document_number" x-model="editBast.document_number" required
+                                    class="w-full px-4 py-2.5 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm focus:border-primary-500 focus:ring-primary-500">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-1.5">Tanggal Serah Terima</label>
+                                <input type="date" name="handover_date" x-model="editBast.handover_date" required
+                                    class="w-full px-4 py-2.5 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm focus:border-primary-500 focus:ring-primary-500">
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            {{-- Pihak Pertama --}}
+                            <div class="p-4 rounded-2xl bg-gray-50 dark:bg-gray-900/50 border border-gray-100 dark:border-gray-800 space-y-3">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[11px] font-black uppercase tracking-wider text-primary-600">I. Pihak Pertama</span>
+                                    <span x-show="editBast.from_employee_id" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">TTD QR Aktif</span>
+                                    <span x-show="!editBast.from_employee_id" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">TTD Fisik</span>
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Pilih Cepat Pegawai (Opsional)</label>
+                                    <select name="from_employee_id" x-model="editBast.from_employee_id" @change="applyEmployee(editBast, 'from', $event.target.value, '')"
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                        <option value="">-- Input Manual / Pihak Luar (Tanpa QR) --</option>
+                                        @foreach($employees as $emp)
+                                            <option value="{{ $emp->id }}">{{ $emp->name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Nama Pihak Pertama</label>
+                                    <input type="text" name="from_name" x-model="editBast.from_name" required
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Jabatan Pihak Pertama</label>
+                                    <input type="text" name="from_position" x-model="editBast.from_position"
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                </div>
+                            </div>
+
+                            {{-- Pihak Kedua --}}
+                            <div class="p-4 rounded-2xl bg-gray-50 dark:bg-gray-900/50 border border-gray-100 dark:border-gray-800 space-y-3">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[11px] font-black uppercase tracking-wider text-primary-600">II. Pihak Kedua</span>
+                                    <span x-show="editBast.to_employee_id" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">TTD QR Aktif</span>
+                                    <span x-show="!editBast.to_employee_id" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">TTD Fisik</span>
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Pilih Cepat Pegawai (Opsional)</label>
+                                    <select name="to_employee_id" x-model="editBast.to_employee_id" @change="applyEmployee(editBast, 'to', $event.target.value, '')"
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                        <option value="">-- Input Manual / Pihak Luar (Tanpa QR) --</option>
+                                        @foreach($employees as $emp)
+                                            <option value="{{ $emp->id }}">{{ $emp->name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Nama Pihak Kedua</label>
+                                    <input type="text" name="to_name" x-model="editBast.to_name" required
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                </div>
+                                <template x-if="editBast.type === 'school_to_unit'">
+                                    <div class="space-y-3">
+                                        <div>
+                                            <label class="block text-[11px] font-bold text-gray-500 mb-1">Penanggung Jawab (PIC)</label>
+                                            <select name="to_person_in_charge_id" x-model="editBast.to_person_in_charge_id"
+                                                class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                                <option value="">-- Tidak dipilih / Kustom Jabatan --</option>
+                                                @foreach($personsInCharge as $pic)
+                                                    <option value="{{ $pic->id }}">{{ $pic->name }}</option>
+                                                @endforeach
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label class="block text-[11px] font-bold text-gray-500 mb-1">Unit Kerja / Prodi</label>
+                                            <select name="to_department_id" x-model="editBast.to_department_id"
+                                                class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                                <option value="">-- Opsional --</option>
+                                                @foreach($departments as $dept)
+                                                    <option value="{{ $dept->id }}">{{ $dept->name }}</option>
+                                                @endforeach
+                                            </select>
+                                        </div>
+                                    </div>
+                                </template>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Jabatan Pihak Kedua</label>
+                                    <input type="text" name="to_position" x-model="editBast.to_position" placeholder="Kosongkan untuk fallback ke PIC / Unit"
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- Mengetahui --}}
+                        <div class="p-4 rounded-2xl bg-gray-50 dark:bg-gray-900/50 border border-gray-100 dark:border-gray-800 space-y-3">
+                            <div class="flex items-center justify-between">
+                                <span class="text-[11px] font-black uppercase tracking-wider text-gray-600 dark:text-gray-300">Mengetahui (Kepala Sekolah / Atasan)</span>
+                                <span x-show="editBast.headmaster_employee_id" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">TTD QR Aktif</span>
+                                <span x-show="!editBast.headmaster_employee_id" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">TTD Fisik</span>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Pegawai</label>
+                                    <select name="headmaster_employee_id" x-model="editBast.headmaster_employee_id" @change="applyEmployee(editBast, 'headmaster', $event.target.value, 'Kepala Sekolah')"
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                        <option value="">-- Input Manual --</option>
+                                        @foreach($employees as $emp)
+                                            <option value="{{ $emp->id }}">{{ $emp->name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Nama Mengetahui</label>
+                                    <input type="text" name="headmaster_name" x-model="editBast.headmaster_name"
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-bold text-gray-500 mb-1">Jabatan Mengetahui</label>
+                                    <input type="text" name="headmaster_position" x-model="editBast.headmaster_position"
+                                        class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="flex justify-end pt-2 space-x-3 border-t border-gray-100 dark:border-gray-800">
+                            <button type="button" @click="showEditBast = false" class="px-5 py-2.5 font-bold text-sm text-gray-500 hover:text-gray-700 cursor-pointer">Batal</button>
+                            <button type="submit" class="px-7 py-2.5 bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold rounded-2xl shadow-lg shadow-amber-500/30 transition-all cursor-pointer">
+                                Simpan Perubahan BAST
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <script>
+            function procurementShowData() {
+                const employees = @json($employeesJson);
+                const bastPayloads = @json($bastPayloads);
+
+                return {
+                    showBastReceived: false,
+                    showBastUnit: false,
+                    showEditBast: false,
+                    showAssetConversion: false,
+                    activeAssetItem: {{ $procurement->items->where('is_converted_to_asset', false)->first()->id ?? 0 }},
+                    employees,
+                    newVendor: {
+                        to_employee_id: @json((string) $defaultSchoolRepEmpId),
+                        to_name: @json($defaultSchoolRepName),
+                        to_position: @json($defaultSchoolRepPos),
+                    },
+                    newUnit: {
+                        from_employee_id: @json((string) $defaultSchoolRepEmpId),
+                        from_name: @json($defaultSchoolRepName),
+                        from_position: @json($defaultSchoolRepPos),
+                        to_employee_id: '',
+                        to_name: '',
+                        to_position: '',
+                        headmaster_employee_id: @json((string) $defaultHeadmasterEmpId),
+                        headmaster_name: @json($defaultHeadmasterName),
+                        headmaster_position: @json($defaultHeadmasterPos),
+                    },
+                    editBast: {
+                        type: 'school_to_unit',
+                        actionUrl: '',
+                        document_number: '',
+                        handover_date: '',
+                        from_employee_id: '',
+                        from_name: '',
+                        from_position: '',
+                        to_employee_id: '',
+                        to_name: '',
+                        to_position: '',
+                        to_person_in_charge_id: '',
+                        to_department_id: '',
+                        headmaster_employee_id: '',
+                        headmaster_name: '',
+                        headmaster_position: '',
+                        notes: '',
+                    },
+                    applyEmployee(targetObj, prefix, empId, fallbackPos) {
+                        if (!empId) return;
+                        const emp = this.employees.find(e => e.id === String(empId));
+                        if (emp) {
+                            targetObj[prefix + '_name'] = emp.name;
+                            if (emp.position || fallbackPos) {
+                                targetObj[prefix + '_position'] = emp.position || fallbackPos;
+                            }
+                        }
+                    },
+                    openEditBast(type) {
+                        const data = bastPayloads[type];
+                        if (!data) return;
+                        this.editBast = Object.assign({}, data);
+                        this.showEditBast = true;
+                    }
+                };
+            }
+        </script>
 
     </div>
 </x-app-layout>

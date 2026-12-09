@@ -105,20 +105,37 @@
             
             <div style="margin-top: 10px;">
                 @php
-                    $schoolRepName = $wakaSarpra ? $wakaSarpra->name : Auth::user()->name;
-                    $schoolRepPosition = $wakaSarpra ? 'Waka Bid. Sarpra IT dan Lab' : 'Waka Sarana Prasarana';
+                    $defaultSchoolRepName = $wakaSarpra ? $wakaSarpra->name : (Auth::user()->name ?? 'Admin Sarpra');
+                    $defaultSchoolRepPosition = $wakaSarpra ? 'Waka Bid. Sarpra IT dan Lab' : 'Waka Sarana Prasarana';
 
-                    if($type == 'vendor_to_school') {
-                        $p1_name = $handover->from_name;
-                        $p1_jabatan = "Perwakilan Rekanan (" . $procurement->vendor->name . ")";
-                        $p2_name = $schoolRepName;
-                        $p2_jabatan = $schoolRepPosition;
+                    if ($type == 'vendor_to_school') {
+                        $p1_employee = $handover->fromEmployee;
+                        $p1_name     = $handover->from_name ?: '-';
+                        $p1_jabatan  = $handover->from_position ?: ('Perwakilan Rekanan (' . ($procurement->vendor->name ?? '-') . ')');
+                        $p1_signRole = $handover->from_position ?: 'Pihak Rekanan';
+
+                        $hasCustomTo = !empty($handover->to_employee_id) || !empty($handover->to_name);
+                        $p2_employee = $hasCustomTo ? $handover->toEmployee : $wakaSarpra;
+                        $p2_name     = $handover->to_name ?: ($p2_employee?->name ?? $defaultSchoolRepName);
+                        $p2_jabatan  = $handover->to_position ?: ($p2_employee && $p2_employee->id !== $wakaSarpra?->id ? ($p2_employee->position ?: $defaultSchoolRepPosition) : $defaultSchoolRepPosition);
+                        $p2_signRole = $p2_jabatan;
                     } else {
-                        $p1_name = $schoolRepName;
-                        $p1_jabatan = $schoolRepPosition;
-                        $p2_name = $handover->to_name;
-                        $p2_jabatan = '' . ($handover->toPersonInCharge->name ?? $handover->toDepartment->name ?? 'Terlampir');
+                        $hasCustomFrom = !empty($handover->from_employee_id) || !empty($handover->from_name);
+                        $p1_employee = $hasCustomFrom ? $handover->fromEmployee : $wakaSarpra;
+                        $p1_name     = $handover->from_name ?: ($p1_employee?->name ?? $defaultSchoolRepName);
+                        $p1_jabatan  = $handover->from_position ?: ($p1_employee && $p1_employee->id !== $wakaSarpra?->id ? ($p1_employee->position ?: $defaultSchoolRepPosition) : $defaultSchoolRepPosition);
+                        $p1_signRole = $p1_jabatan;
+
+                        $p2_employee = $handover->toEmployee;
+                        $p2_name     = $handover->to_name ?: '-';
+                        $p2_jabatan  = $handover->to_position ?: ($handover->toPersonInCharge->name ?? $handover->toDepartment->name ?? 'Terlampir');
+                        $p2_signRole = $p2_jabatan;
                     }
+
+                    $hasCustomHm = !empty($handover->headmaster_employee_id) || !empty($handover->headmaster_name);
+                    $hm_employee = $hasCustomHm ? $handover->headmasterEmployee : $headmaster;
+                    $hm_name     = $handover->headmaster_name ?: ($hm_employee?->name ?? '.........................................');
+                    $hm_jabatan  = $handover->headmaster_position ?: ($hm_employee && $hm_employee->id !== $headmaster?->id ? ($hm_employee->position ?: 'Kepala Sekolah') : 'Kepala Sekolah');
                 @endphp
 
                 <table style="width: 100%; border: none; border-collapse: collapse; margin-left: 10px;">
@@ -205,19 +222,27 @@
             $refId     = (string) $handover->id;
             $hashBase  = [$bastType, $refId, $handover->document_number];
 
-            // Waka Sarpra (pihak sekolah)
-            $schoolData = DigitalDocument::bastSignerData(
-                $wakaSarpra, $bastType . '_WAKA', $bastTitle, $refId,
-                array_merge($hashBase, [$schoolRepName, 'WAKA'])
+            // Pihak Pertama
+            $p1DocType = $type == 'school_to_unit' ? ($bastType . '_WAKA') : ($bastType . '_P1');
+            $p1Data = DigitalDocument::bastSignerData(
+                $p1_employee, $p1DocType, $bastTitle, $refId,
+                array_merge($hashBase, [$p1_name, 'P1'])
             );
 
-            // Kepala Sekolah
+            // Pihak Kedua
+            $p2DocType = $type == 'vendor_to_school' ? ($bastType . '_WAKA') : ($bastType . '_P2');
+            $p2Data = DigitalDocument::bastSignerData(
+                $p2_employee, $p2DocType, $bastTitle, $refId,
+                array_merge($hashBase, [$p2_name, 'P2'])
+            );
+
+            // Mengetahui (Kepala Sekolah / Atasan)
             $kepsekData = DigitalDocument::bastSignerData(
-                $headmaster, $bastType . '_KEPSEK', $bastTitle, $refId,
-                array_merge($hashBase, [$headmaster?->name ?? '', 'KEPSEK'])
+                $hm_employee, $bastType . '_KEPSEK', $bastTitle, $refId,
+                array_merge($hashBase, [$hm_name, 'KEPSEK'])
             );
 
-            $hasAnyDigital = $schoolData['doc'] || $kepsekData['doc'];
+            $hasAnyDigital = $p1Data['doc'] || $p2Data['doc'] || $kepsekData['doc'];
         @endphp
 
         <div class="sign-container">
@@ -226,37 +251,25 @@
                     {{-- PIHAK PERTAMA --}}
                     <td>
                         <div class="sign-label">PIHAK PERTAMA,</div>
-                        @if($type == 'vendor_to_school')
-                            {{-- Vendor tanda tangan fisik --}}
-                            <div class="sign-space"></div>
+                        @if($p1Data['qr'])
+                            <div class="sign-qr"><img src="{{ $p1Data['qr'] }}"></div>
                         @else
-                            {{-- Waka Sarpra sebagai pihak pertama (school_to_unit) --}}
-                            @if($schoolData['qr'])
-                                <div class="sign-qr"><img src="{{ $schoolData['qr'] }}"></div>
-                            @else
-                                <div class="sign-space"></div>
-                            @endif
+                            <div class="sign-space"></div>
                         @endif
-                        <div class="sign-name">{{ $type == 'vendor_to_school' ? $handover->from_name : $schoolRepName }}</div>
-                        <div class="sign-role">{{ $type == 'vendor_to_school' ? 'Pihak Rekanan' : $schoolRepPosition }}</div>
+                        <div class="sign-name">{{ $p1_name }}</div>
+                        <div class="sign-role">{{ $p1_signRole }}</div>
                     </td>
 
                     {{-- PIHAK KEDUA --}}
                     <td>
                         <div class="sign-label">PIHAK KEDUA,</div>
-                        @if($type == 'vendor_to_school')
-                            {{-- Waka Sarpra sebagai pihak kedua --}}
-                            @if($schoolData['qr'])
-                                <div class="sign-qr"><img src="{{ $schoolData['qr'] }}"></div>
-                            @else
-                                <div class="sign-space"></div>
-                            @endif
+                        @if($p2Data['qr'])
+                            <div class="sign-qr"><img src="{{ $p2Data['qr'] }}"></div>
                         @else
-                            {{-- Penerima unit — tanda tangan fisik --}}
                             <div class="sign-space"></div>
                         @endif
-                        <div class="sign-name">{{ $type == 'vendor_to_school' ? $schoolRepName : $handover->to_name }}</div>
-                        <div class="sign-role">{{ $type == 'vendor_to_school' ? $schoolRepPosition : $p2_jabatan }}</div>
+                        <div class="sign-name">{{ $p2_name }}</div>
+                        <div class="sign-role">{{ $p2_signRole }}</div>
                     </td>
 
                     {{-- MENGETAHUI --}}
@@ -267,8 +280,8 @@
                         @else
                             <div class="sign-space"></div>
                         @endif
-                        <div class="sign-name">{{ $headmaster ? $headmaster->name : '.........................................' }}</div>
-                        <div class="sign-role">Kepala Sekolah</div>
+                        <div class="sign-name">{{ $hm_name }}</div>
+                        <div class="sign-role">{{ $hm_jabatan }}</div>
                     </td>
                 </tr>
             </table>

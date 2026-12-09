@@ -4,11 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Models\Asset;
 use App\Models\Category;
+use App\Models\Room;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Facades\Excel;
-use App\Exports\BooksExport; // We will create this next
-use Barryvdh\DomPDF\Facade\Pdf; // Use the PDF facade
+use App\Exports\BooksExport;
+use Barryvdh\DomPDF\Facade\Pdf;
 
 class BookAssetController extends Controller
 {
@@ -17,24 +18,44 @@ class BookAssetController extends Controller
      */
     public function index(Request $request)
     {
-        // Find the 'Buku' category ID. Handle case where it might not exist.
-        $bookCategory = Category::where('name', 'Buku')->first();
-        $bookCategoryId = $bookCategory ? $bookCategory->id : -1; // Use -1 if not found
+        // Find the 'Buku' category ID. Handle case insensitivity.
+        $bookCategory = Category::where('name', 'Buku')->orWhere('name', 'BUKU')->first();
+        $bookCategoryId = $bookCategory ? $bookCategory->id : -1;
 
         // Base query for all book assets
         $baseQuery = Asset::where('category_id', $bookCategoryId);
 
-        // 1. WIDGET: Total Books
-        $totalBooks = $baseQuery->count();
+        // Filters
+        $search = trim($request->input('search', ''));
+        $year = $request->input('year');
+        $status = $request->input('status');
+        $roomId = $request->input('room_id');
 
-        // 2. WIDGET: Books by acquisition year
+        // 1. KPI WIDGETS
+        $totalBooks = (clone $baseQuery)->count();
+        $uniqueTitles = (clone $baseQuery)->distinct('name')->count('name');
+
+        $latestYear = (clone $baseQuery)->max('purchase_year') ?? date('Y');
+        $latestYearCount = (clone $baseQuery)->where('purchase_year', $latestYear)->count();
+
+        $conditionGoodCount = (clone $baseQuery)->where(function ($q) {
+            $q->where('status', 'Baik')
+              ->orWhere('status', 'baik')
+              ->orWhereNull('status');
+        })->count();
+
+        $totalEstimatedValue = (float) (clone $baseQuery)->sum('purchase_cost');
+
+        // 2. WIDGET: Books by acquisition year for breakdown & dropdown
         $booksByYear = (clone $baseQuery)
+            ->whereNotNull('purchase_year')
+            ->where('purchase_year', '!=', '')
             ->select('purchase_year', DB::raw('count(*) as total'))
             ->groupBy('purchase_year')
             ->orderBy('purchase_year', 'desc')
             ->get();
 
-        // 3. CHART: Line chart data
+        // 3. CHART: Line/Area chart data
         $chartData = (clone $baseQuery)
             ->select('purchase_year', DB::raw('count(*) as total'))
             ->groupBy('purchase_year')
@@ -44,34 +65,72 @@ class BookAssetController extends Controller
         $chartLabels = $chartData->keys();
         $chartValues = $chartData->values();
 
-        // 4. TABLE: Paginated list of books with search
-        $search = $request->input('search');
+        // 4. FILTER OPTIONS: Years & Rooms
+        $availableYears = (clone $baseQuery)
+            ->whereNotNull('purchase_year')
+            ->distinct()
+            ->orderBy('purchase_year', 'desc')
+            ->pluck('purchase_year');
+
+        $roomIds = (clone $baseQuery)->whereNotNull('room_id')->distinct()->pluck('room_id');
+        $rooms = Room::whereIn('id', $roomIds)->orderBy('name')->get();
+
+        // 5. TABLE: Paginated list of books with multi-filter
         $books = (clone $baseQuery)
-            ->with(['institution', 'building', 'room'])
+            ->with(['institution', 'building', 'room', 'personInCharge', 'fundingSource'])
             ->when($search, function ($query, $search) {
-                return $query->where('name', 'like', "%{$search}%")
-                    ->orWhere('asset_code_ypt', 'like', "%{$search}%");
+                return $query->where(function ($q) use ($search) {
+                    $q->where('name', 'like', "%{$search}%")
+                      ->orWhere('asset_code_ypt', 'like', "%{$search}%");
+                });
+            })
+            ->when($year && $year !== 'all', function ($query) use ($year) {
+                return $query->where('purchase_year', $year);
+            })
+            ->when($status && $status !== 'all', function ($query) use ($status) {
+                return $query->where('status', $status);
+            })
+            ->when($roomId && $roomId !== 'all', function ($query) use ($roomId) {
+                return $query->where('room_id', $roomId);
             })
             ->latest()
-            ->paginate(10)
+            ->paginate(15)
             ->withQueryString();
 
         return view('assets.books.index', compact(
             'totalBooks',
+            'uniqueTitles',
+            'latestYear',
+            'latestYearCount',
+            'conditionGoodCount',
+            'totalEstimatedValue',
             'booksByYear',
             'chartLabels',
             'chartValues',
-            'books'
+            'availableYears',
+            'rooms',
+            'books',
+            'search',
+            'year',
+            'status',
+            'roomId'
         ));
     }
 
     /**
-     * Handle the export of book assets to an Excel file.
+     * Handle the export of book assets to an Excel file with active filters support.
      */
     public function exportExcel(Request $request)
     {
         $ids = $request->input('ids') ? explode(',', $request->input('ids')) : null;
-        return Excel::download(new BooksExport($ids), 'laporan-aset-buku.xlsx');
+        $year = $request->input('year');
+        $search = $request->input('search');
+        $status = $request->input('status');
+        $roomId = $request->input('room_id');
+
+        $yearSuffix = ($year && $year !== 'all') ? '-tahun-' . $year : '';
+        $filename = 'laporan-aset-buku' . $yearSuffix . '-' . date('Ymd-His') . '.xlsx';
+        return Excel::download(new BooksExport($ids, $year, $search, $status, $roomId), $filename);
     }
 
     /**
@@ -79,16 +138,33 @@ class BookAssetController extends Controller
      */
     public function downloadPDF(Request $request)
     {
-        $bookCategory = Category::where('name', 'Buku')->first();
+        $bookCategory = Category::where('name', 'Buku')->orWhere('name', 'BUKU')->first();
         $query = Asset::where('category_id', $bookCategory ? $bookCategory->id : -1)
             ->with(['institution', 'category', 'building', 'room', 'faculty', 'department', 'personInCharge', 'assetFunction', 'fundingSource']);
 
-        if ($request->has('ids')) {
+        if ($request->has('ids') && !empty($request->input('ids'))) {
             $ids = explode(',', $request->input('ids'));
             $query->whereIn('id', $ids);
+        } else {
+            if ($request->filled('search')) {
+                $s = $request->input('search');
+                $query->where(function ($q) use ($s) {
+                    $q->where('name', 'like', "%{$s}%")
+                      ->orWhere('asset_code_ypt', 'like', "%{$s}%");
+                });
+            }
+            if ($request->filled('year') && $request->input('year') !== 'all') {
+                $query->where('purchase_year', $request->input('year'));
+            }
+            if ($request->filled('status') && $request->input('status') !== 'all') {
+                $query->where('status', $request->input('status'));
+            }
+            if ($request->filled('room_id') && $request->input('room_id') !== 'all') {
+                $query->where('room_id', $request->input('room_id'));
+            }
         }
 
-        $books = $query->get();
+        $books = $query->orderBy('purchase_year', 'desc')->orderBy('name', 'asc')->get();
         $title = $request->has('ids') ? 'Laporan Aset Buku Terpilih' : 'Laporan Keseluruhan Aset Buku';
 
         if ($books->isEmpty()) {
@@ -101,6 +177,6 @@ class BookAssetController extends Controller
             'title' => $title
         ])->setPaper('a4', 'landscape');
 
-        return $pdf->download('laporan-aset-buku.pdf');
+        return $pdf->download('laporan-aset-buku-' . date('Ymd-His') . '.pdf');
     }
 }
