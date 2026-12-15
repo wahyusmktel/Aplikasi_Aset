@@ -1398,7 +1398,7 @@ class AssetController extends Controller
 
         $logo = \App\Models\Setting::get('app_logo');
 
-        $pdf = Pdf::loadView('assets.inventory-report-pdf', compact(
+        $viewData = compact(
             'assets',
             'year',
             'periodLabel',
@@ -1416,15 +1416,25 @@ class AssetController extends Controller
             'docNumber',
             'excludeBooks',
             'logo'
-        ))->setPaper('a4', 'landscape');
+        );
+
+        $frontPdf = Pdf::loadView('assets.inventory-report-front-pdf', $viewData)
+            ->setPaper('a4', 'portrait')
+            ->output();
+
+        $appendixPdf = Pdf::loadView('assets.inventory-report-appendix-pdf', $viewData)
+            ->setPaper('a4', 'landscape')
+            ->output();
+
+        $mergedPdf = \App\Services\SimplePdfMerger::merge([$frontPdf, $appendixPdf]);
 
         $yearSlug = ($year && $year !== 'all') ? $year : 'semua-tahun';
         $filename = "Laporan-Inventaris-Labeling-Sarpras-{$yearSlug}.pdf";
+        $disposition = $request->boolean('preview') ? 'inline' : 'attachment';
 
-        if ($request->boolean('preview')) {
-            return $pdf->stream($filename);
-        }
-
-        return $pdf->download($filename);
+        return response($mergedPdf, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => "{$disposition}; filename=\"{$filename}\"",
+        ]);
     }
 }
