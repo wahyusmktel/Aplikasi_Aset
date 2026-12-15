@@ -171,7 +171,7 @@ class AssetController extends Controller
         $fundingSources  = FundingSource::orderBy('name')->get();    // Langkah 1
         $rooms           = Room::orderBy('name')->get();              // Langkah 1
         $departments     = Department::orderBy('name')->get();
-        $employees       = Employee::orderBy('name')->get(['id', 'name', 'position', 'is_sarpra_it_lab', 'is_headmaster']);
+        $employees       = Employee::orderBy('name')->get(['id', 'name', 'nip', 'position', 'is_sarpra_it_lab', 'is_headmaster']);
         $wakaSarpra      = Employee::where('is_sarpra_it_lab', true)->first();
         $headmaster      = Employee::where('is_headmaster', true)->first();
 
@@ -1390,13 +1390,42 @@ class AssetController extends Controller
         $defaultDateStr = 'Pringsewu, ' . Carbon::now()->locale('id')->isoFormat('D MMMM Y');
 
         $signLocationDate = trim((string) $request->input('sign_location_date', '')) ?: $defaultDateStr;
+        $leftEmployeeId   = $request->input('left_employee_id');
+        $rightEmployeeId  = $request->input('right_employee_id');
+        $leftEmployee     = $leftEmployeeId ? Employee::with('user')->find($leftEmployeeId) : null;
+        $rightEmployee    = $rightEmployeeId ? Employee::with('user')->find($rightEmployeeId) : null;
+
         $leftTitle  = trim((string) $request->input('left_title', '')) ?: 'Kaur Sarpra';
-        $leftName   = trim((string) $request->input('left_name', '')) ?: 'Arohman, S.Kom., Gr.';
+        $leftName   = trim((string) $request->input('left_name', '')) ?: ($leftEmployee?->name ?? 'Arohman, S.Kom., Gr.');
+        $leftNip    = trim((string) $request->input('left_nip', '')) ?: ($leftEmployee?->nip ?? '');
+
         $rightTitle = trim((string) $request->input('right_title', '')) ?: 'Kepala Sekolah';
-        $rightName  = trim((string) $request->input('right_name', '')) ?: 'Dedi Eko Cahyono, S.Kom., Gr.';
+        $rightName  = trim((string) $request->input('right_name', '')) ?: ($rightEmployee?->name ?? 'Dedi Eko Cahyono, S.Kom., Gr.');
+        $rightNip   = trim((string) $request->input('right_nip', '')) ?: ($rightEmployee?->nip ?? '');
+
         $docNumber  = trim((string) $request->input('doc_number', '')) ?: ('SAR-FR-07-' . ($year && $year !== 'all' ? $year : date('Y')));
 
         $logo = \App\Models\Setting::get('app_logo');
+
+        $reportTitle = "Laporan Inventarisasi & Labeling Aset ({$periodLabel})";
+        $refId = (string) ($year && $year !== 'all' ? $year : 'ALL');
+        $hashBase = ['LAP_INV_SARPRAS', $docNumber, $refId];
+
+        $leftData = \App\Models\DigitalDocument::bastSignerData(
+            $leftEmployee,
+            'LAP_INV_SARPRAS_LEFT',
+            $reportTitle,
+            $docNumber,
+            array_merge($hashBase, [$leftName, 'LEFT'])
+        );
+
+        $rightData = \App\Models\DigitalDocument::bastSignerData(
+            $rightEmployee,
+            'LAP_INV_SARPRAS_RIGHT',
+            $reportTitle,
+            $docNumber,
+            array_merge($hashBase, [$rightName, 'RIGHT'])
+        );
 
         $viewData = compact(
             'assets',
@@ -1411,8 +1440,12 @@ class AssetController extends Controller
             'signLocationDate',
             'leftTitle',
             'leftName',
+            'leftNip',
+            'leftData',
             'rightTitle',
             'rightName',
+            'rightNip',
+            'rightData',
             'docNumber',
             'excludeBooks',
             'logo'

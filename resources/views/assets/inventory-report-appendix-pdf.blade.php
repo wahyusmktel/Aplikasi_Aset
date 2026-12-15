@@ -126,14 +126,35 @@
         .sign-space {
             height: 52px;
         }
+        .sign-qr {
+            margin: 5px auto 3px;
+            text-align: center;
+        }
+        .sign-qr img {
+            width: 64px;
+            height: 64px;
+        }
         .sign-name {
             font-weight: bold;
             text-decoration: underline;
             font-size: 9.5px;
         }
+        .sign-nip {
+            font-size: 8px;
+            color: #374151;
+            margin-top: 2px;
+        }
         .sign-role {
             font-size: 8.5px;
             color: #374151;
+        }
+        .sign-footer {
+            margin-top: 10px;
+            font-size: 7.5px;
+            color: #4B5563;
+            border-top: 1px solid #D1D5DB;
+            padding-top: 5px;
+            text-align: center;
         }
     </style>
 </head>
@@ -231,6 +252,9 @@
     </table>
 
     {{-- TANDA TANGAN BAGIAN PALING BAWAH --}}
+    @php
+        $hasAnyDigital = !empty($leftData['doc']) || !empty($rightData['doc']);
+    @endphp
     <div class="sign-wrapper">
         <table class="sign-table">
             <tr>
@@ -239,8 +263,15 @@
                     <div>&nbsp;</div>
                     <div>&nbsp;</div>
                     <div class="sign-role">{{ $leftTitle }}</div>
-                    <div class="sign-space"></div>
+                    @if(!empty($leftData['qr']))
+                        <div class="sign-qr"><img src="{{ $leftData['qr'] }}"></div>
+                    @else
+                        <div class="sign-space"></div>
+                    @endif
                     <div class="sign-name">{{ $leftName }}</div>
+                    @if(!empty($leftNip))
+                        <div class="sign-nip">NIP. {{ $leftNip }}</div>
+                    @endif
                 </td>
 
                 {{-- KANAN: Mengetahui Kepala Sekolah --}}
@@ -248,11 +279,25 @@
                     <div>{{ $signLocationDate }}</div>
                     <div>Mengetahui</div>
                     <div class="sign-role">{{ $rightTitle }}</div>
-                    <div class="sign-space"></div>
+                    @if(!empty($rightData['qr']))
+                        <div class="sign-qr"><img src="{{ $rightData['qr'] }}"></div>
+                    @else
+                        <div class="sign-space"></div>
+                    @endif
                     <div class="sign-name">{{ $rightName }}</div>
+                    @if(!empty($rightNip))
+                        <div class="sign-nip">NIP. {{ $rightNip }}</div>
+                    @endif
                 </td>
             </tr>
         </table>
+
+        @if($hasAnyDigital)
+            <div class="sign-footer">
+                <strong>*)</strong> Scan QR Code pada tanda tangan untuk memverifikasi keaslian tanda tangan digital secara online di:
+                <strong>{{ url('/verify/signature') }}/{token}</strong>
+            </div>
+        @endif
     </div>
 
 </body>

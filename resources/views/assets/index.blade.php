@@ -643,6 +643,7 @@
             $employeesJson = $employees->map(fn($e) => [
                 'id' => (string) $e->id,
                 'name' => $e->name,
+                'nip' => $e->nip ?: '',
                 'position' => $e->position ?: '',
             ])->values();
 
@@ -1136,10 +1137,14 @@
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 {{-- Sebelah Kiri: Kaur Sarpra --}}
                                 <div class="p-4 rounded-2xl bg-gray-50 dark:bg-gray-900/50 border border-gray-100 dark:border-gray-800 space-y-3">
-                                    <div class="text-[11px] font-black uppercase tracking-wider text-rose-600">Tanda Tangan Sebelah Kiri</div>
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-[11px] font-black uppercase tracking-wider text-rose-600">Tanda Tangan Sebelah Kiri</span>
+                                        <span x-show="invReport.left_employee_id" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">TTD QR Aktif</span>
+                                        <span x-show="!invReport.left_employee_id" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">TTD Fisik</span>
+                                    </div>
                                     <div>
                                         <label class="block text-[11px] font-bold text-gray-500 mb-1">Pilih Cepat Pegawai (Opsional)</label>
-                                        <select @change="applyReportSigner('left', $event.target.value)"
+                                        <select name="left_employee_id" x-model="invReport.left_employee_id" @change="applyReportSigner('left', $event.target.value)"
                                             class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
                                             <option value="">-- Kustom / Default (Arohman, S.Kom., Gr.) --</option>
                                             @foreach($employees as $emp)
@@ -1157,14 +1162,23 @@
                                         <input type="text" name="left_name" x-model="invReport.left_name" required
                                             class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
                                     </div>
+                                    <div>
+                                        <label class="block text-[11px] font-bold text-gray-500 mb-1">NIP (Kiri) <span class="text-gray-400 font-normal">(opsional)</span></label>
+                                        <input type="text" name="left_nip" x-model="invReport.left_nip" placeholder="Contoh: 25880013"
+                                            class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                    </div>
                                 </div>
 
                                 {{-- Sebelah Kanan: Mengetahui Kepala Sekolah --}}
                                 <div class="p-4 rounded-2xl bg-gray-50 dark:bg-gray-900/50 border border-gray-100 dark:border-gray-800 space-y-3">
-                                    <div class="text-[11px] font-black uppercase tracking-wider text-rose-600">Tanda Tangan Sebelah Kanan (Mengetahui)</div>
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-[11px] font-black uppercase tracking-wider text-rose-600">Tanda Tangan Sebelah Kanan</span>
+                                        <span x-show="invReport.right_employee_id" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">TTD QR Aktif</span>
+                                        <span x-show="!invReport.right_employee_id" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">TTD Fisik</span>
+                                    </div>
                                     <div>
                                         <label class="block text-[11px] font-bold text-gray-500 mb-1">Pilih Cepat Pegawai (Opsional)</label>
-                                        <select @change="applyReportSigner('right', $event.target.value)"
+                                        <select name="right_employee_id" x-model="invReport.right_employee_id" @change="applyReportSigner('right', $event.target.value)"
                                             class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
                                             <option value="">-- Kustom / Default (Dedi Eko Cahyono, S.Kom., Gr.) --</option>
                                             @foreach($employees as $emp)
@@ -1180,6 +1194,11 @@
                                     <div>
                                         <label class="block text-[11px] font-bold text-gray-500 mb-1">Nama Penandatangan (Kanan)</label>
                                         <input type="text" name="right_name" x-model="invReport.right_name" required
+                                            class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                    </div>
+                                    <div>
+                                        <label class="block text-[11px] font-bold text-gray-500 mb-1">NIP (Kanan) <span class="text-gray-400 font-normal">(opsional)</span></label>
+                                        <input type="text" name="right_nip" x-model="invReport.right_nip" placeholder="Contoh: 22880011"
                                             class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
                                     </div>
                                 </div>
@@ -1222,10 +1241,14 @@
                         year: @json((string) ($years->first() ?? date('Y'))),
                         doc_number: @json('SAR-FR-07-' . ($years->first() ?? date('Y'))),
                         sign_location_date: @json('Pringsewu, ' . \Carbon\Carbon::now()->locale('id')->isoFormat('D MMMM Y')),
+                        left_employee_id: '',
                         left_title: 'Kaur Sarpra',
                         left_name: 'Arohman, S.Kom., Gr.',
+                        left_nip: '',
+                        right_employee_id: '',
                         right_title: 'Kepala Sekolah',
                         right_name: 'Dedi Eko Cahyono, S.Kom., Gr.',
+                        right_nip: '',
                     },
                     searchQuery: '{{ request('search') }}',
                     expanded: {{ (request('exclude_category_ids') || (request('funding_source_id') && request('funding_source_id') !== 'all') || $perPage != 12) ? 'true' : 'false' }},
@@ -1326,19 +1349,23 @@
                     },
 
                     applyReportSigner(side, empId) {
+                        this.invReport[side + '_employee_id'] = empId || '';
                         if (!empId) {
                             if (side === 'left') {
                                 this.invReport.left_title = 'Kaur Sarpra';
                                 this.invReport.left_name = 'Arohman, S.Kom., Gr.';
+                                this.invReport.left_nip = '';
                             } else {
                                 this.invReport.right_title = 'Kepala Sekolah';
                                 this.invReport.right_name = 'Dedi Eko Cahyono, S.Kom., Gr.';
+                                this.invReport.right_nip = '';
                             }
                             return;
                         }
                         const emp = bastEmployees.find(e => e.id === String(empId));
                         if (emp) {
                             this.invReport[side + '_name'] = emp.name;
+                            this.invReport[side + '_nip'] = emp.nip || '';
                             if (emp.position) {
                                 this.invReport[side + '_title'] = emp.position;
                             }
