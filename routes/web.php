@@ -137,6 +137,7 @@ Route::middleware('auth')->group(function () {
     // Route baru untuk Ekspor Excel & PDF Aset Aktif
     Route::get('/assets/export-active-excel', [AssetController::class, 'exportActiveExcel'])->name('assets.exportActiveExcel');
     Route::get('/assets/download-active-pdf', [AssetController::class, 'downloadActivePDF'])->name('assets.downloadActivePDF');
+    Route::get('/assets/inventory-report-pdf', [AssetController::class, 'downloadInventoryReport'])->name('assets.inventoryReportPdf');
     // Route untuk BAST Serah Terima ke Unit dari halaman Daftar Aset
     Route::post('/assets/unit-bast', [AssetController::class, 'storeUnitBast'])->name('assets.unitBast.store');
     Route::put('/assets/unit-bast/{handover}', [AssetController::class, 'updateUnitBast'])->name('assets.unitBast.update');

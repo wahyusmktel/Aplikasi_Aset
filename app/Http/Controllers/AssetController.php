@@ -161,6 +161,12 @@ class AssetController extends Controller
             ->orderBy('purchase_year', 'desc')
             ->pluck('purchase_year');
 
+        $yearCounts = Asset::whereNull('disposal_date')
+            ->whereNotNull('purchase_year')
+            ->select('purchase_year', DB::raw('count(*) as total'))
+            ->groupBy('purchase_year')
+            ->pluck('total', 'purchase_year');
+
         $personsInCharge = PersonInCharge::orderBy('name')->get();   // Langkah 1
         $fundingSources  = FundingSource::orderBy('name')->get();    // Langkah 1
         $rooms           = Room::orderBy('name')->get();              // Langkah 1
@@ -191,6 +197,7 @@ class AssetController extends Controller
             'assets',
             'categories',
             'years',
+            'yearCounts',
             'perPage',
             'allowedPerPages',
             'personsInCharge',
@@ -446,7 +453,7 @@ class AssetController extends Controller
         $pdf = Pdf::loadView('assets.detail-pdf', compact(
             'asset', 'assignments', 'maintenances', 'inspections',
             'qrCode', 'headmaster', 'kaur'
-        ))->setPaper('a4', 'portrait');
+        ))->setPaper('a4', 'landscape');
 
         $safeCode = str_replace(['.', '/'], '-', $asset->asset_code_ypt);
         return $pdf->download("profil-aset-{$safeCode}.pdf");
@@ -1317,5 +1324,107 @@ class AssetController extends Controller
         $handover->delete();
         alert()->success('Berhasil!', "BAST {$docNum} berhasil dihapus.");
         return redirect()->route('assets.index');
+    }
+
+    /**
+     * Download Laporan Inventaris Aset & Labeling Standar ISO (Cover + Ringkasan + Lampiran Landscape A4).
+     */
+    public function downloadInventoryReport(Request $request)
+    {
+        @ini_set('memory_limit', '512M');
+        @set_time_limit(300);
+
+        $year = $request->input('year', date('Y'));
+        $excludeBooks = $request->boolean('exclude_books', false);
+
+        $assets = Asset::whereNull('disposal_date')
+            ->when($year && $year !== 'all', function ($query) use ($year) {
+                return $query->where('purchase_year', $year);
+            })
+            ->when($excludeBooks, function ($query) {
+                return $query->whereHas('category', function ($q) {
+                    $q->whereRaw('LOWER(name) != ?', ['buku']);
+                });
+            })
+            ->with([
+                'category',
+                'institution',
+                'building',
+                'room',
+                'department',
+                'personInCharge',
+                'assetFunction',
+                'fundingSource',
+            ])
+            ->orderBy('category_id')
+            ->orderBy('sequence_number')
+            ->orderBy('name')
+            ->get();
+
+        $totalAssets = $assets->count();
+        $labeledCount = $assets->filter(fn($a) => !empty($a->asset_code_ypt))->count();
+        $totalValue = (float) $assets->sum('purchase_cost');
+
+        $statusSummary = $assets->groupBy(fn($a) => $a->current_status ?: 'Tersedia')
+            ->map(fn($group) => $group->count())
+            ->sortDesc();
+
+        $categorySummary = $assets->groupBy(fn($a) => $a->category?->name ?? 'Tanpa Kategori')
+            ->map(function ($group) {
+                return [
+                    'count' => $group->count(),
+                    'labeled' => $group->filter(fn($a) => !empty($a->asset_code_ypt))->count(),
+                    'value' => (float) $group->sum('purchase_cost'),
+                ];
+            })
+            ->sortByDesc('count');
+
+        $buildingSummary = $assets->groupBy(fn($a) => $a->building?->name ?? 'Belum Ditentukan')
+            ->map(fn($group) => $group->count())
+            ->sortDesc();
+
+        $periodLabel = ($year && $year !== 'all')
+            ? "Periode Januari - Desember {$year}"
+            : 'Seluruh Periode Tahun Pengadaan';
+
+        $defaultDateStr = 'Pringsewu, ' . Carbon::now()->locale('id')->isoFormat('D MMMM Y');
+
+        $signLocationDate = trim((string) $request->input('sign_location_date', '')) ?: $defaultDateStr;
+        $leftTitle  = trim((string) $request->input('left_title', '')) ?: 'Kaur Sarpra';
+        $leftName   = trim((string) $request->input('left_name', '')) ?: 'Arohman, S.Kom., Gr.';
+        $rightTitle = trim((string) $request->input('right_title', '')) ?: 'Kepala Sekolah';
+        $rightName  = trim((string) $request->input('right_name', '')) ?: 'Dedi Eko Cahyono, S.Kom., Gr.';
+        $docNumber  = trim((string) $request->input('doc_number', '')) ?: ('SAR-FR-07-' . ($year && $year !== 'all' ? $year : date('Y')));
+
+        $logo = \App\Models\Setting::get('app_logo');
+
+        $pdf = Pdf::loadView('assets.inventory-report-pdf', compact(
+            'assets',
+            'year',
+            'periodLabel',
+            'totalAssets',
+            'labeledCount',
+            'totalValue',
+            'statusSummary',
+            'categorySummary',
+            'buildingSummary',
+            'signLocationDate',
+            'leftTitle',
+            'leftName',
+            'rightTitle',
+            'rightName',
+            'docNumber',
+            'excludeBooks',
+            'logo'
+        ))->setPaper('a4', 'landscape');
+
+        $yearSlug = ($year && $year !== 'all') ? $year : 'semua-tahun';
+        $filename = "Laporan-Inventaris-Labeling-Sarpras-{$yearSlug}.pdf";
+
+        if ($request->boolean('preview')) {
+            return $pdf->stream($filename);
+        }
+
+        return $pdf->download($filename);
     }
 }

@@ -342,7 +342,12 @@
                             <span class="px-1.5 py-0.5 rounded-full bg-amber-200/70 text-amber-900 text-[10px] font-black">{{ $unitHandovers->count() }}</span>
                         </button>
                     </div>
-                    <div class="flex items-center gap-3">
+                    <div class="flex flex-wrap items-center gap-3">
+                        <button type="button" @click="showInventoryReportModal = true"
+                            class="px-4 py-2 bg-rose-600 text-white hover:bg-rose-700 rounded-xl text-xs font-black transition-all shadow-sm inline-flex items-center gap-2 cursor-pointer">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                            <span>Download Laporan Inventaris Aset</span>
+                        </button>
                         <a :href="generateExportUrl('{{ route('assets.exportActiveExcel') }}')"
                             class="px-4 py-2 bg-emerald-600/10 text-emerald-600 hover:bg-emerald-600 hover:text-white rounded-xl text-xs font-black transition-all flex items-center">
                             <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
@@ -1052,6 +1057,151 @@
                 </div>
             </div>
         </div>
+
+        {{-- Modal: Download Laporan Inventaris Aset & Labeling (Standar ISO) --}}
+        <div x-show="showInventoryReportModal" x-cloak class="fixed inset-0 z-[100] overflow-y-auto">
+            <div class="flex items-center justify-center min-h-screen px-4 p-8">
+                <div class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm transition-opacity" @click="showInventoryReportModal = false"></div>
+
+                <div class="relative bg-white dark:bg-gray-950 rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden animate-slideUp border border-gray-100 dark:border-gray-800">
+                    <form action="{{ route('assets.inventoryReportPdf') }}" method="GET" target="_blank" @submit="setTimeout(() => showInventoryReportModal = false, 200)" class="p-8 space-y-6 max-h-[90vh] overflow-y-auto">
+                        <div class="flex items-center justify-between border-b border-gray-100 dark:border-gray-800 pb-4">
+                            <div>
+                                <div class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-100 text-rose-700 mb-1">
+                                    Standar ISO &bull; Unit Sarpras
+                                </div>
+                                <h2 class="text-2xl font-black text-gray-800 dark:text-white">Download Laporan Inventaris &amp; Labeling Aset</h2>
+                                <p class="text-xs text-gray-400 mt-0.5">Dokumen PDF lengkap: Cover Laporan, Ringkasan ISO, Lampiran A4 Landscape, &amp; Tanda Tangan.</p>
+                            </div>
+                            <button type="button" @click="showInventoryReportModal = false" class="p-2 text-gray-400 hover:text-gray-600 rounded-xl cursor-pointer">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                            </button>
+                        </div>
+
+                        {{-- Pilih Periode Laporan --}}
+                        <div>
+                            <label class="block text-xs font-bold text-gray-500 uppercase tracking-widest mb-2.5">1. Pilih Periode Laporan (Berdasarkan Tahun Data)</label>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-52 overflow-y-auto pr-1 custom-scrollbar">
+                                @foreach($years as $idx => $yr)
+                                    <label class="flex items-center justify-between p-3 rounded-2xl border cursor-pointer transition-all"
+                                           :class="invReport.year === '{{ $yr }}' ? 'border-rose-500 bg-rose-50/70 ring-1 ring-rose-500' : 'border-gray-200 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-900'">
+                                        <div class="flex items-center gap-2.5">
+                                            <input type="radio" name="year" value="{{ $yr }}" x-model="invReport.year"
+                                                   @change="invReport.doc_number = 'SAR-FR-07-{{ $yr }}'"
+                                                   class="text-rose-600 focus:ring-rose-500">
+                                            <span class="text-xs font-bold text-gray-800 dark:text-gray-200">
+                                                {{ $idx + 1 }}. Periode Januari - Desember {{ $yr }}
+                                            </span>
+                                        </div>
+                                        <span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300">
+                                            {{ number_format($yearCounts[$yr] ?? 0) }} aset
+                                        </span>
+                                    </label>
+                                @endforeach
+                                <label class="flex items-center justify-between p-3 rounded-2xl border cursor-pointer transition-all sm:col-span-2"
+                                       :class="invReport.year === 'all' ? 'border-rose-500 bg-rose-50/70 ring-1 ring-rose-500' : 'border-gray-200 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-900'">
+                                    <div class="flex items-center gap-2.5">
+                                        <input type="radio" name="year" value="all" x-model="invReport.year"
+                                               @change="invReport.doc_number = 'SAR-FR-07-{{ date('Y') }}'"
+                                               class="text-rose-600 focus:ring-rose-500">
+                                        <span class="text-xs font-bold text-gray-800 dark:text-gray-200">
+                                            Semua Periode Tahun Pengadaan (Seluruh Aset Aktif)
+                                        </span>
+                                    </div>
+                                    <span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300">
+                                        {{ number_format($yearCounts->sum()) }} aset
+                                    </span>
+                                </label>
+                            </div>
+                        </div>
+
+                        {{-- Pengaturan Dokumen ISO --}}
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-1.5">Nomor Dokumen ISO</label>
+                                <input type="text" name="doc_number" x-model="invReport.doc_number" required
+                                    class="w-full px-4 py-2.5 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm focus:border-rose-500 focus:ring-rose-500">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-1.5">Tempat &amp; Tanggal Pengesahan</label>
+                                <input type="text" name="sign_location_date" x-model="invReport.sign_location_date" required
+                                    placeholder="Pringsewu, 15 Desember 2026"
+                                    class="w-full px-4 py-2.5 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm focus:border-rose-500 focus:ring-rose-500">
+                            </div>
+                        </div>
+
+                        {{-- Kustomisasi Tanda Tangan --}}
+                        <div>
+                            <label class="block text-xs font-bold text-gray-500 uppercase tracking-widest mb-2.5">2. Kustomisasi Penandatangan (Sebelum Mencetak)</label>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                {{-- Sebelah Kiri: Kaur Sarpra --}}
+                                <div class="p-4 rounded-2xl bg-gray-50 dark:bg-gray-900/50 border border-gray-100 dark:border-gray-800 space-y-3">
+                                    <div class="text-[11px] font-black uppercase tracking-wider text-rose-600">Tanda Tangan Sebelah Kiri</div>
+                                    <div>
+                                        <label class="block text-[11px] font-bold text-gray-500 mb-1">Pilih Cepat Pegawai (Opsional)</label>
+                                        <select @change="applyReportSigner('left', $event.target.value)"
+                                            class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                            <option value="">-- Kustom / Default (Arohman, S.Kom., Gr.) --</option>
+                                            @foreach($employees as $emp)
+                                                <option value="{{ $emp->id }}">{{ $emp->name }}</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="block text-[11px] font-bold text-gray-500 mb-1">Jabatan (Kiri)</label>
+                                        <input type="text" name="left_title" x-model="invReport.left_title" required
+                                            class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                    </div>
+                                    <div>
+                                        <label class="block text-[11px] font-bold text-gray-500 mb-1">Nama Penandatangan (Kiri)</label>
+                                        <input type="text" name="left_name" x-model="invReport.left_name" required
+                                            class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                    </div>
+                                </div>
+
+                                {{-- Sebelah Kanan: Mengetahui Kepala Sekolah --}}
+                                <div class="p-4 rounded-2xl bg-gray-50 dark:bg-gray-900/50 border border-gray-100 dark:border-gray-800 space-y-3">
+                                    <div class="text-[11px] font-black uppercase tracking-wider text-rose-600">Tanda Tangan Sebelah Kanan (Mengetahui)</div>
+                                    <div>
+                                        <label class="block text-[11px] font-bold text-gray-500 mb-1">Pilih Cepat Pegawai (Opsional)</label>
+                                        <select @change="applyReportSigner('right', $event.target.value)"
+                                            class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                            <option value="">-- Kustom / Default (Dedi Eko Cahyono, S.Kom., Gr.) --</option>
+                                            @foreach($employees as $emp)
+                                                <option value="{{ $emp->id }}">{{ $emp->name }}</option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="block text-[11px] font-bold text-gray-500 mb-1">Jabatan (Kanan)</label>
+                                        <input type="text" name="right_title" x-model="invReport.right_title" required
+                                            class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                    </div>
+                                    <div>
+                                        <label class="block text-[11px] font-bold text-gray-500 mb-1">Nama Penandatangan (Kanan)</label>
+                                        <input type="text" name="right_name" x-model="invReport.right_name" required
+                                            class="w-full px-3.5 py-2 rounded-xl border-gray-200 dark:border-gray-800 dark:bg-gray-900 text-sm">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <label class="flex items-center gap-2.5 text-xs text-gray-600 dark:text-gray-300 cursor-pointer">
+                            <input type="checkbox" name="exclude_books" value="1" class="rounded text-rose-600 focus:ring-rose-500">
+                            <span>Kecualikan kategori <strong>Buku / Pustaka</strong> dari lampiran laporan ini</span>
+                        </label>
+
+                        <div class="flex justify-end pt-2 space-x-3 border-t border-gray-100 dark:border-gray-800">
+                            <button type="button" @click="showInventoryReportModal = false" class="px-5 py-2.5 font-bold text-sm text-gray-500 hover:text-gray-700 cursor-pointer">Batal</button>
+                            <button type="submit" class="px-7 py-2.5 bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold rounded-2xl shadow-lg shadow-rose-500/30 transition-all inline-flex items-center gap-2 cursor-pointer">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                                Download PDF Laporan
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
     </div>
 
     @push('scripts')
@@ -1067,6 +1217,16 @@
                     showCreateBastModal: false,
                     showBastListModal: false,
                     showEditBastModal: false,
+                    showInventoryReportModal: false,
+                    invReport: {
+                        year: @json((string) ($years->first() ?? date('Y'))),
+                        doc_number: @json('SAR-FR-07-' . ($years->first() ?? date('Y'))),
+                        sign_location_date: @json('Pringsewu, ' . \Carbon\Carbon::now()->locale('id')->isoFormat('D MMMM Y')),
+                        left_title: 'Kaur Sarpra',
+                        left_name: 'Arohman, S.Kom., Gr.',
+                        right_title: 'Kepala Sekolah',
+                        right_name: 'Dedi Eko Cahyono, S.Kom., Gr.',
+                    },
                     searchQuery: '{{ request('search') }}',
                     expanded: {{ (request('exclude_category_ids') || (request('funding_source_id') && request('funding_source_id') !== 'all') || $perPage != 12) ? 'true' : 'false' }},
                     apply: {
@@ -1161,6 +1321,26 @@
                             targetObj[prefix + '_name'] = emp.name;
                             if (emp.position || fallbackPos) {
                                 targetObj[prefix + '_position'] = emp.position || fallbackPos;
+                            }
+                        }
+                    },
+
+                    applyReportSigner(side, empId) {
+                        if (!empId) {
+                            if (side === 'left') {
+                                this.invReport.left_title = 'Kaur Sarpra';
+                                this.invReport.left_name = 'Arohman, S.Kom., Gr.';
+                            } else {
+                                this.invReport.right_title = 'Kepala Sekolah';
+                                this.invReport.right_name = 'Dedi Eko Cahyono, S.Kom., Gr.';
+                            }
+                            return;
+                        }
+                        const emp = bastEmployees.find(e => e.id === String(empId));
+                        if (emp) {
+                            this.invReport[side + '_name'] = emp.name;
+                            if (emp.position) {
+                                this.invReport[side + '_title'] = emp.position;
                             }
                         }
                     },
