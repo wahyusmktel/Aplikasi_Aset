@@ -132,11 +132,21 @@
                     </svg>
                     <span>Laporan PDF</span>
                 </a>
+
+                {{-- Laporan Penyerapan Belanja Buku --}}
+                <button type="button"
+                        @click="$dispatch('open-book-spending-modal')"
+                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold transition-all shadow-xs cursor-pointer">
+                    <svg class="w-4 h-4 text-amber-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                    <span>Penyerapan Belanja Buku</span>
+                </button>
             </div>
         </div>
     </x-slot>
 
-    <div x-data="bookPage()" class="py-6 space-y-6">
+    <div x-data="bookPage()" @open-book-spending-modal.window="showSpendingModal = true" class="py-6 space-y-6">
 
         {{-- ========================================================================= --}}
         {{-- TOP KPI METRIC CARDS                                                      --}}
@@ -545,14 +555,196 @@
 
         </div>
 
+        {{-- Modal: Laporan Data Penyerapan Belanja Buku --}}
+        <div x-show="showSpendingModal" x-cloak class="fixed inset-0 z-[100] overflow-y-auto">
+            <div class="flex items-center justify-center min-h-screen px-4 p-8">
+                <div class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity" @click="showSpendingModal = false"></div>
+
+                <div class="relative bg-white rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden border border-slate-200">
+                    <form :action="spendingFormat === 'excel' ? '{{ route('books.spendingReportExcel') }}' : '{{ route('books.spendingReportPdf') }}'"
+                          method="GET"
+                          :target="spendingFormat === 'pdf' ? '_blank' : '_self'"
+                          @submit="setTimeout(() => showSpendingModal = false, 200)"
+                          class="p-8 space-y-6 max-h-[90vh] overflow-y-auto">
+
+                        <div class="flex items-center justify-between border-b border-slate-100 pb-4">
+                            <div>
+                                <div class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-slate-100 text-slate-700 mb-1">
+                                    Standar ISO &bull; Analisis Keuangan &amp; Realisasi
+                                </div>
+                                <h2 class="text-2xl font-black text-slate-800">Laporan Data Penyerapan Belanja Buku</h2>
+                                <p class="text-xs text-slate-400 mt-0.5">Rekapitulasi penyerapan pengadaan buku per tahun, sumber dana, judul, &amp; pengesahan resmi.</p>
+                            </div>
+                            <button type="button" @click="showSpendingModal = false" class="p-2 text-slate-400 hover:text-slate-600 rounded-xl cursor-pointer">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                            </button>
+                        </div>
+
+                        {{-- Filter Periode & Sumber Dana --}}
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Periode Tahun Pengadaan</label>
+                                <select name="year" x-model="spending.year" @change="spending.doc_number = 'SAR-BUKU-' + (spending.year === 'all' ? '{{ date('Y') }}' : spending.year)"
+                                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:border-slate-500 focus:ring-slate-500">
+                                    <option value="all">Semua Periode Tahun ({{ number_format($totalBooks) }} buku)</option>
+                                    @foreach($booksByYear as $yrStat)
+                                        @if(!empty($yrStat->purchase_year))
+                                            <option value="{{ $yrStat->purchase_year }}">Periode Januari - Desember {{ $yrStat->purchase_year }} ({{ number_format($yrStat->total) }} buku)</option>
+                                        @endif
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Filter Sumber Dana</label>
+                                <select name="funding_source_id" x-model="spending.funding_source_id"
+                                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:border-slate-500 focus:ring-slate-500">
+                                    <option value="all">Semua Sumber Dana</option>
+                                    @foreach($fundingSources as $fs)
+                                        <option value="{{ $fs->id }}">{{ $fs->name }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Nomor Dokumen</label>
+                                <input type="text" name="doc_number" x-model="spending.doc_number" required
+                                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:border-slate-500 focus:ring-slate-500">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-1.5">Tempat &amp; Tanggal Pengesahan</label>
+                                <input type="text" name="sign_location_date" x-model="spending.sign_location_date" required
+                                    class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:border-slate-500 focus:ring-slate-500">
+                            </div>
+                        </div>
+
+                        {{-- Penandatangan (untuk PDF) --}}
+                        <div>
+                            <label class="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Kustomisasi Penandatangan (Untuk Format PDF)</label>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-[11px] font-black uppercase tracking-wider text-slate-700">Tanda Tangan Kiri</span>
+                                        <span x-show="spending.left_employee_id" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">TTD QR Aktif</span>
+                                        <span x-show="!spending.left_employee_id" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">TTD Fisik</span>
+                                    </div>
+                                    <select name="left_employee_id" x-model="spending.left_employee_id" @change="applySpendingSigner('left', $event.target.value)"
+                                        class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white">
+                                        <option value="">-- Kustom / Default (Arohman, S.Kom., Gr.) --</option>
+                                        @foreach($employees as $emp)
+                                            <option value="{{ $emp->id }}">{{ $emp->name }}</option>
+                                        @endforeach
+                                    </select>
+                                    <input type="text" name="left_title" x-model="spending.left_title" placeholder="Jabatan" required
+                                        class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white">
+                                    <input type="text" name="left_name" x-model="spending.left_name" placeholder="Nama" required
+                                        class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white">
+                                    <input type="text" name="left_nip" x-model="spending.left_nip" placeholder="NIP (opsional)"
+                                        class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white">
+                                </div>
+
+                                <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-[11px] font-black uppercase tracking-wider text-slate-700">Tanda Tangan Kanan</span>
+                                        <span x-show="spending.right_employee_id" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">TTD QR Aktif</span>
+                                        <span x-show="!spending.right_employee_id" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">TTD Fisik</span>
+                                    </div>
+                                    <select name="right_employee_id" x-model="spending.right_employee_id" @change="applySpendingSigner('right', $event.target.value)"
+                                        class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white">
+                                        <option value="">-- Kustom / Default (Dedi Eko Cahyono, S.Kom., Gr.) --</option>
+                                        @foreach($employees as $emp)
+                                            <option value="{{ $emp->id }}">{{ $emp->name }}</option>
+                                        @endforeach
+                                    </select>
+                                    <input type="text" name="right_title" x-model="spending.right_title" placeholder="Jabatan" required
+                                        class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white">
+                                    <input type="text" name="right_name" x-model="spending.right_name" placeholder="Nama" required
+                                        class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white">
+                                    <input type="text" name="right_nip" x-model="spending.right_nip" placeholder="NIP (opsional)"
+                                        class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
+                            <button type="button" @click="showSpendingModal = false" class="px-5 py-2.5 font-bold text-xs text-slate-500 hover:text-slate-700 cursor-pointer">Batal</button>
+                            <div class="flex flex-wrap items-center gap-2.5">
+                                <button type="submit" @click="spendingFormat = 'excel'"
+                                    class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs inline-flex items-center gap-1.5 cursor-pointer">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                                    Download Excel Penyerapan
+                                </button>
+                                <button type="submit" @click="spendingFormat = 'pdf'"
+                                    class="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs inline-flex items-center gap-1.5 cursor-pointer">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                                    Download PDF Resmi (ISO)
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
     </div>
+
+    @php
+        $bookEmployeesJson = $employees->map(fn($e) => [
+            'id' => (string) $e->id,
+            'name' => $e->name,
+            'nip' => $e->nip ?: '',
+            'position' => $e->position ?: '',
+        ])->values();
+    @endphp
 
     @push('scripts')
         <script>
+            const bookEmployees = @json($bookEmployeesJson);
+
             function bookPage() {
                 return {
                     selectedIds: [],
                     selectAll: false,
+                    showSpendingModal: false,
+                    spendingFormat: 'pdf',
+                    spending: {
+                        year: 'all',
+                        funding_source_id: 'all',
+                        doc_number: 'SAR-BUKU-{{ date('Y') }}',
+                        sign_location_date: @json('Pringsewu, ' . \Carbon\Carbon::now()->locale('id')->isoFormat('D MMMM Y')),
+                        left_employee_id: '',
+                        left_title: 'Kaur Sarpra',
+                        left_name: 'Arohman, S.Kom., Gr.',
+                        left_nip: '',
+                        right_employee_id: '',
+                        right_title: 'Kepala Sekolah',
+                        right_name: 'Dedi Eko Cahyono, S.Kom., Gr.',
+                        right_nip: '',
+                    },
+                    applySpendingSigner(side, empId) {
+                        this.spending[side + '_employee_id'] = empId || '';
+                        if (!empId) {
+                            if (side === 'left') {
+                                this.spending.left_title = 'Kaur Sarpra';
+                                this.spending.left_name = 'Arohman, S.Kom., Gr.';
+                                this.spending.left_nip = '';
+                            } else {
+                                this.spending.right_title = 'Kepala Sekolah';
+                                this.spending.right_name = 'Dedi Eko Cahyono, S.Kom., Gr.';
+                                this.spending.right_nip = '';
+                            }
+                            return;
+                        }
+                        const emp = bookEmployees.find(e => e.id === String(empId));
+                        if (emp) {
+                            this.spending[side + '_name'] = emp.name;
+                            this.spending[side + '_nip'] = emp.nip || '';
+                            if (emp.position) {
+                                this.spending[side + '_title'] = emp.position;
+                            }
+                        }
+                    },
                     toggleAll() {
                         const checkboxes = document.querySelectorAll('.book-checkbox');
                         if (this.selectAll) {

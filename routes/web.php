@@ -160,6 +160,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/books', [BookAssetController::class, 'index'])->name('books.index');
     Route::get('/books/export-excel', [BookAssetController::class, 'exportExcel'])->name('books.exportExcel');
     Route::get('/books/download-pdf', [BookAssetController::class, 'downloadPDF'])->name('books.downloadPDF');
+    Route::get('/books/spending-report-pdf', [BookAssetController::class, 'downloadSpendingReportPDF'])->name('books.spendingReportPdf');
+    Route::get('/books/spending-report-excel', [BookAssetController::class, 'exportSpendingReportExcel'])->name('books.spendingReportExcel');
     // Route untuk CRUD Pegawai
     Route::resource('employees', EmployeeController::class)->except(['show']);
     Route::post('/employees/import', [EmployeeController::class, 'import'])->name('employees.import');

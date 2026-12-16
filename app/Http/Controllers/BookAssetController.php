@@ -4,11 +4,17 @@ namespace App\Http\Controllers;
 
 use App\Models\Asset;
 use App\Models\Category;
+use App\Models\DigitalDocument;
+use App\Models\Employee;
+use App\Models\FundingSource;
 use App\Models\Room;
+use App\Services\SimplePdfMerger;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Facades\Excel;
 use App\Exports\BooksExport;
+use App\Exports\BookSpendingExport;
 use Barryvdh\DomPDF\Facade\Pdf;
 
 class BookAssetController extends Controller
@@ -75,6 +81,10 @@ class BookAssetController extends Controller
         $roomIds = (clone $baseQuery)->whereNotNull('room_id')->distinct()->pluck('room_id');
         $rooms = Room::whereIn('id', $roomIds)->orderBy('name')->get();
 
+        $fundingIds = (clone $baseQuery)->whereNotNull('funding_source_id')->distinct()->pluck('funding_source_id');
+        $fundingSources = FundingSource::whereIn('id', $fundingIds)->orderBy('name')->get();
+        $employees = Employee::orderBy('name')->get(['id', 'name', 'nip', 'position', 'is_sarpra_it_lab', 'is_headmaster']);
+
         // 5. TABLE: Paginated list of books with multi-filter
         $books = (clone $baseQuery)
             ->with(['institution', 'building', 'room', 'personInCharge', 'fundingSource'])
@@ -109,6 +119,8 @@ class BookAssetController extends Controller
             'chartValues',
             'availableYears',
             'rooms',
+            'fundingSources',
+            'employees',
             'books',
             'search',
             'year',
@@ -178,5 +190,220 @@ class BookAssetController extends Controller
         ])->setPaper('a4', 'landscape');
 
         return $pdf->download('laporan-aset-buku-' . date('Ymd-His') . '.pdf');
+    }
+
+    /**
+     * Build aggregated spending/absorption data for book assets.
+     */
+    private function buildSpendingData(Request $request): array
+    {
+        $bookCategory = Category::where('name', 'Buku')->orWhere('name', 'BUKU')->first();
+        $bookCategoryId = $bookCategory ? $bookCategory->id : -1;
+
+        $year = $request->input('year', 'all');
+        $fundingSourceId = $request->input('funding_source_id', 'all');
+
+        $query = Asset::where('category_id', $bookCategoryId)
+            ->whereNull('disposal_date')
+            ->when($year && $year !== 'all', fn($q) => $q->where('purchase_year', $year))
+            ->when($fundingSourceId && $fundingSourceId !== 'all', fn($q) => $q->where('funding_source_id', $fundingSourceId))
+            ->with(['fundingSource', 'room', 'building']);
+
+        $books = $query->orderBy('purchase_year', 'desc')
+            ->orderBy('name', 'asc')
+            ->get();
+
+        $totalUnits = $books->count();
+        $uniqueTitles = $books->pluck('name')->filter()->unique()->count();
+        $totalSpent = (float) $books->sum('purchase_cost');
+
+        // 1. Breakdown per Tahun & Sumber Dana
+        $byYearFunding = $books->groupBy(fn($b) => ($b->purchase_year ?: '-') . '|' . ($b->fundingSource?->name ?? 'Tanpa Sumber Dana'))
+            ->map(function ($group) {
+                $first = $group->first();
+                return [
+                    'year' => $first->purchase_year ?: '-',
+                    'funding_source' => $first->fundingSource?->name ?? 'Tanpa Sumber Dana',
+                    'unique_titles' => $group->pluck('name')->filter()->unique()->count(),
+                    'units' => $group->count(),
+                    'total_cost' => (float) $group->sum('purchase_cost'),
+                ];
+            })
+            ->sortByDesc(fn($row) => $row['year'] . '-' . str_pad((string) $row['units'], 6, '0', STR_PAD_LEFT))
+            ->values();
+
+        // 2. Breakdown per Sumber Dana
+        $byFunding = $books->groupBy(fn($b) => $b->fundingSource?->name ?? 'Tanpa Sumber Dana')
+            ->map(function ($group, $fundingName) {
+                return [
+                    'funding_source' => $fundingName,
+                    'unique_titles' => $group->pluck('name')->filter()->unique()->count(),
+                    'units' => $group->count(),
+                    'total_cost' => (float) $group->sum('purchase_cost'),
+                ];
+            })
+            ->sortByDesc('units')
+            ->values();
+
+        // 3. Breakdown per Ruangan
+        $byRoom = $books->groupBy(fn($b) => $b->room?->name ?? 'Belum Ditentukan')
+            ->map(function ($group, $roomName) {
+                return [
+                    'room' => $roomName,
+                    'units' => $group->count(),
+                    'total_cost' => (float) $group->sum('purchase_cost'),
+                ];
+            })
+            ->sortByDesc('units')
+            ->values();
+
+        // 4. Rekapitulasi per Judul Buku, Tahun, Sumber Dana, Ruangan (untuk lampiran ringkas)
+        $groupedTitles = $books->groupBy(function ($b) {
+            return implode('|', [
+                $b->name ?? '-',
+                $b->purchase_year ?? '-',
+                $b->funding_source_id ?? '0',
+                $b->room_id ?? '0',
+                (float) ($b->purchase_cost ?? 0),
+            ]);
+        })->map(function ($group) {
+            $first = $group->first();
+            $unitCost = (float) ($first->purchase_cost ?? 0);
+            $qty = $group->count();
+            return [
+                'name' => $first->name ?? '-',
+                'year' => $first->purchase_year ?? '-',
+                'funding_source' => $first->fundingSource?->name ?? 'Tanpa Sumber Dana',
+                'room' => $first->room?->name ?? '-',
+                'units' => $qty,
+                'unit_cost' => $unitCost,
+                'total_cost' => (float) $group->sum('purchase_cost'),
+            ];
+        })->sortByDesc(fn($r) => ($r['year'] === '-' ? '0000' : $r['year']) . '|' . $r['name'])
+          ->values();
+
+        $fundingLabel = 'Semua Sumber Dana';
+        if ($fundingSourceId && $fundingSourceId !== 'all') {
+            $fs = FundingSource::find($fundingSourceId);
+            if ($fs) {
+                $fundingLabel = $fs->name;
+            }
+        }
+
+        $periodLabel = ($year && $year !== 'all')
+            ? "Periode Januari - Desember {$year}"
+            : 'Seluruh Periode Tahun Pengadaan';
+
+        return compact(
+            'books',
+            'year',
+            'fundingSourceId',
+            'fundingLabel',
+            'periodLabel',
+            'totalUnits',
+            'uniqueTitles',
+            'totalSpent',
+            'byYearFunding',
+            'byFunding',
+            'byRoom',
+            'groupedTitles'
+        );
+    }
+
+    /**
+     * Download PDF Laporan Data Penyerapan Belanja Buku (Standar ISO Portrait + Lampiran Landscape A4).
+     */
+    public function downloadSpendingReportPDF(Request $request)
+    {
+        @ini_set('memory_limit', '512M');
+        @set_time_limit(300);
+
+        $data = $this->buildSpendingData($request);
+        $year = $data['year'];
+        $periodLabel = $data['periodLabel'];
+
+        $defaultDateStr = 'Pringsewu, ' . Carbon::now()->locale('id')->isoFormat('D MMMM Y');
+        $signLocationDate = trim((string) $request->input('sign_location_date', '')) ?: $defaultDateStr;
+
+        $leftEmployeeId = $request->input('left_employee_id');
+        $rightEmployeeId = $request->input('right_employee_id');
+        $leftEmployee = $leftEmployeeId ? Employee::with('user')->find($leftEmployeeId) : null;
+        $rightEmployee = $rightEmployeeId ? Employee::with('user')->find($rightEmployeeId) : null;
+
+        $leftTitle = trim((string) $request->input('left_title', '')) ?: 'Kaur Sarpra';
+        $leftName = trim((string) $request->input('left_name', '')) ?: ($leftEmployee?->name ?? 'Arohman, S.Kom., Gr.');
+        $leftNip = trim((string) $request->input('left_nip', '')) ?: ($leftEmployee?->nip ?? '');
+
+        $rightTitle = trim((string) $request->input('right_title', '')) ?: 'Kepala Sekolah';
+        $rightName = trim((string) $request->input('right_name', '')) ?: ($rightEmployee?->name ?? 'Dedi Eko Cahyono, S.Kom., Gr.');
+        $rightNip = trim((string) $request->input('right_nip', '')) ?: ($rightEmployee?->nip ?? '');
+
+        $docNumber = trim((string) $request->input('doc_number', '')) ?: ('SAR-BUKU-' . ($year && $year !== 'all' ? $year : date('Y')));
+        $logo = \App\Models\Setting::get('app_logo');
+
+        $reportTitle = "Laporan Data Penyerapan Belanja Buku ({$periodLabel})";
+        $refId = (string) ($year && $year !== 'all' ? $year : 'ALL');
+        $hashBase = ['LAP_BELANJA_BUKU', $docNumber, $refId];
+
+        $leftData = DigitalDocument::bastSignerData(
+            $leftEmployee,
+            'LAP_BELANJA_BUKU_LEFT',
+            $reportTitle,
+            $docNumber,
+            array_merge($hashBase, [$leftName, 'LEFT'])
+        );
+
+        $rightData = DigitalDocument::bastSignerData(
+            $rightEmployee,
+            'LAP_BELANJA_BUKU_RIGHT',
+            $reportTitle,
+            $docNumber,
+            array_merge($hashBase, [$rightName, 'RIGHT'])
+        );
+
+        $viewData = array_merge($data, compact(
+            'signLocationDate',
+            'leftTitle',
+            'leftName',
+            'leftNip',
+            'leftData',
+            'rightTitle',
+            'rightName',
+            'rightNip',
+            'rightData',
+            'docNumber',
+            'logo'
+        ));
+
+        $frontPdf = Pdf::loadView('assets.books.spending-report-front-pdf', $viewData)
+            ->setPaper('a4', 'portrait')
+            ->output();
+
+        $appendixPdf = Pdf::loadView('assets.books.spending-report-appendix-pdf', $viewData)
+            ->setPaper('a4', 'landscape')
+            ->output();
+
+        $mergedPdf = SimplePdfMerger::merge([$frontPdf, $appendixPdf]);
+
+        $yearSlug = ($year && $year !== 'all') ? $year : 'semua-tahun';
+        $filename = "Laporan-Penyerapan-Belanja-Buku-{$yearSlug}.pdf";
+        $disposition = $request->boolean('preview') ? 'inline' : 'attachment';
+
+        return response($mergedPdf, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => "{$disposition}; filename=\"{$filename}\"",
+        ]);
+    }
+
+    /**
+     * Export Excel Laporan Data Penyerapan Belanja Buku (Rekap & Rincian).
+     */
+    public function exportSpendingReportExcel(Request $request)
+    {
+        $data = $this->buildSpendingData($request);
+        $yearSlug = ($data['year'] && $data['year'] !== 'all') ? $data['year'] : 'semua-tahun';
+        $filename = "Laporan-Penyerapan-Belanja-Buku-{$yearSlug}-" . date('Ymd-His') . '.xlsx';
+
+        return Excel::download(new BookSpendingExport($data), $filename);
     }
 }
